@@ -17,3 +17,7 @@
 .ln-pay-paid{display:grid;gap:.25rem;padding:.75rem;border-radius:12px;background:#ecfdf3;color:#05603a}
 .ln-pay-paid.is-late{background:#fffaeb;color:#93370d}
 .ln-pay-expired{display:grid;gap:.5rem}
+/* BitPOS LN edition: the inherited Solana devnet flow, collapsed under the default Lightning rail. */
+.customer-checkout .checkout-other-rails{margin-top:16px;border-top:1px solid rgba(127,127,127,.25);padding-top:10px}
+.customer-checkout .checkout-other-rails>summary{cursor:pointer;color:var(--bp-primary);font-weight:600;padding:6px 0}
+.customer-checkout .checkout-other-rails[open]>summary{margin-bottom:10px}

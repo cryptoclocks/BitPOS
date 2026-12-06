@@ -7,7 +7,7 @@ import { api, errorMessage } from '../../lib/api';
 import { decodeLnState, fiatText, invoiceKey, satsText, type LnInvoiceView, type LnState } from '../../lib/ln-invoice';
 import '../../styles/ln.css';
 
-export default function LightningPay({ accessToken, language, final, orderVersion, onPaid }: { accessToken: string; language: 'th' | 'en'; final: boolean; orderVersion: number; onPaid?: (invoice: LnInvoiceView | null) => void }) {
+export default function LightningPay({ accessToken, language, final, orderVersion, onPaid, autoStart = false }: { accessToken: string; language: 'th' | 'en'; final: boolean; orderVersion: number; onPaid?: (invoice: LnInvoiceView | null) => void; autoStart?: boolean }) {
   const text = (th: string, en: string) => language === 'th' ? th : en;
   const [state, setState] = useState<LnState>();
   const [qr, setQr] = useState('');
@@ -50,6 +50,9 @@ export default function LightningPay({ accessToken, language, final, orderVersio
       .catch(e => setError(errorMessage(e)))
       .finally(() => setBusy(false));
   };
+  // Default rail: request the invoice once as soon as the bill is payable. Same idempotency key as the button, so a reload reuses it.
+  const started = useRef(false);
+  useEffect(() => { if (autoStart && !started.current && state?.available && !state.invoice && !final) { started.current = true; create(false); } }, [autoStart, state?.available, state?.invoice, final]);
   const copy = () => { if (!invoice) return; void navigator.clipboard?.writeText(invoice.bolt11).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => undefined); };
 
   if (!state?.available && !invoice) return null;
