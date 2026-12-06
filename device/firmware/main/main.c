@@ -925,14 +925,19 @@ static void problem_scene(void) {
         message="Your bill stays safe.";
     } else if(ui.kind==UI_EXPIRED) {
         title="This bill has expired";
-        message="Ask the cafe team for a new bill.";
+        /* BitPOS LN edition: a self-order counter screen must not stay stuck on an expired bill.
+         * The server only allows the dismiss once the reservation is released and no payment is ambiguous. */
+        message=table.can_dismiss?"Tap New order to start again.":"Ask the cafe team for a new bill.";
     } else {
         title="Please ask the cafe team";
         message="We are checking this payment. Do not pay again.";
     }
     label(ui.body,title,18,87,444,&lv_font_montserrat_28);
     label(ui.body,message,18,140,444,&lv_font_montserrat_14);
-    money(ui.body,18,241,444);
+    bool fresh=ui.kind==UI_EXPIRED&&table.order_owner&&table.can_dismiss;
+    money(ui.body,18,241,fresh?300:444);
+    if(fresh)
+        table_button("New order",332,252,116,T_DISMISS,0,connected&&!table.saved.pending.kind);
 }
 static void render(bool navigation) {
     stop_scene(); /* Idle GIF is paused/destroyed BEFORE payment-critical flush. */
