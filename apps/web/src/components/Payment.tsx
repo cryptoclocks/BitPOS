@@ -10,6 +10,8 @@ import {pendingX402,resumeX402,submitX402,forgetX402} from '../lib/x402-payment'
 import CustomerConsent from './CustomerConsent';
 import {decodePayCustomerContext,type PayCustomerContext} from '../lib/customer-session';
 import {latestOrder} from '../lib/fulfillment';
+import LightningPay from './ln/LightningPay';// BitPOS LN edition
+import {satsText,type LnInvoiceView} from '../lib/ln-invoice';// BitPOS LN edition
 import '../styles/app.css';
 import '../styles/customer-checkout.css';
 
@@ -37,6 +39,7 @@ export default function Payment({ accessToken, terminal = false }: { accessToken
   const [assets, setAssets] = useState<PaymentAssetsView>(); const [assetError, setAssetError] = useState(''); const [selection, setSelection] = useState<PaymentAssetSelection | null>(null); const [journalError, setJournalError] = useState(''); const [assetRefresh, setAssetRefresh] = useState(0);
   const [customerAuthBusy,setCustomerAuthBusy]=useState(false);
   const [customerContext,setCustomerContext]=useState<PayCustomerContext>();
+  const [lnPaid,setLnPaid]=useState<LnInvoiceView|null>(null);// BitPOS LN edition: bill settled by a verified Lightning invoice
   const [done,setDone]=useState(false);const [orderAgainUrl,setOrderAgainUrl]=useState('');
   // Thai is the default (the FigCraft Pay screens are Thai); a customer's explicit choice is remembered on this device.
   const [language, setLanguageState] = useState<'en' | 'th'>('th');
@@ -190,7 +193,7 @@ export default function Payment({ accessToken, terminal = false }: { accessToken
       <div className={`checkout-intro ${customerContext ? 'has-back' : ''}`}>
         {customerContext && <a className="checkout-back" href={customerContext.menuUrl} aria-label={text('กลับไปดูเมนู บิลนี้ไม่เปลี่ยน', 'Back to menu; this bill is unchanged')}><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg></a>}
         <div><p className="checkout-caption">{text('ชำระบิลของคุณ', 'Your checkout')}</p><h1 className="checkout-page-title">{order ? title : text('ชำระเงินอย่างมั่นใจ', 'Pay with confidence')}</h1></div>
-        <span className="checkout-network">Solana devnet · {order ? settlementLabel(order.settlement) : text('สินทรัพย์ทดสอบ', 'Test assets')}</span>
+        {lnPaid ? <span className="checkout-network">Bitcoin · Lightning</span> : <span className="checkout-network">Solana devnet · {order ? settlementLabel(order.settlement) : text('สินทรัพย์ทดสอบ', 'Test assets')}</span>}
       </div>
       {fixture && <p className="fixture">TEST WALLET FIXTURE — {text('ทดสอบเบราว์เซอร์อัตโนมัติเท่านั้น ไม่ใช่การทดสอบมือถือจริง', 'browser automation only, not a real mobile test')}</p>}
       <article className="checkout-card">
@@ -220,8 +223,8 @@ export default function Payment({ accessToken, terminal = false }: { accessToken
               <h2 className="checkout-state-title" role="status">{title}</h2>
               <p>{paid ? acceptanceEnded ? text('ได้รับชำระแล้ว แต่ร้านจะไม่เตรียมออเดอร์นี้ ติดตามการคืนเงินแยกต่างหาก', 'Payment was received; this order will not be prepared. Any refund is tracked separately.') : text('ร้านได้รับการยืนยันการชำระเงินแล้ว ขอบคุณครับ', 'The server has confirmed payment. Thank you!') : recovery ? text('อย่าชำระซ้ำ ให้ร้านตรวจสอบการชำระนี้', 'Do not pay again. Ask the merchant to review this payment.') : savedRecovery ? text('ตรวจสอบธุรกรรมเดิมเท่านั้น การหมดเวลาของบิลไม่ได้ยืนยันผลการชำระ', 'Check only the original attempt. A quote deadline does not resolve a saved payment.') : confirming ? text('กำลังตรวจสอบ โปรดรอและอย่าชำระซ้ำ', 'Please wait. Do not pay again.') : unavailable ? text('อย่าชำระบิลนี้ ติดต่อร้านเพื่อขอออเดอร์ใหม่', 'Do not pay this bill. Ask the merchant for a new order.') : text('กำลังส่งการชำระเงิน โปรดอย่าชำระซ้ำ', 'Sending payment. Please do not pay again.')}</p>
             </section>}
-            <div className="checkout-total"><span>{paid ? text('ยอดชำระแล้ว', 'Amount paid') : unavailable ? (order.status === 'RECOVERY' ? text('ยอดบิล', 'Bill amount') : text('ยอดที่เคยเรียกเก็บ', 'Amount that was due')) : text('ยอดชำระ', 'Total to pay')}</span><strong>{amount}<span> {order.settlement.currency}</span></strong>{paid && <small>{text('ยอดบิล', 'Bill total')} {formatMoney(order.pricing.total)}</small>}</div>
-            <p className="checkout-test-notice">{settlementLabel(order.settlement)} · {text('โทเคนทดสอบ ไม่ใช่เงินจริงที่แลกคืนได้', 'test tokens, not redeemable money')}</p>
+            {lnPaid ? <div className="checkout-total"><span>{text('ยอดชำระแล้ว', 'Amount paid')}</span><strong>{satsText(lnPaid.amountSat)}<span> sats</span></strong><small>{text('ยอดบิล', 'Bill total')} {formatMoney(order.pricing.total)}</small></div> : <><div className="checkout-total"><span>{paid ? text('ยอดชำระแล้ว', 'Amount paid') : unavailable ? (order.status === 'RECOVERY' ? text('ยอดบิล', 'Bill amount') : text('ยอดที่เคยเรียกเก็บ', 'Amount that was due')) : text('ยอดชำระ', 'Total to pay')}</span><strong>{amount}<span> {order.settlement.currency}</span></strong>{paid && <small>{text('ยอดบิล', 'Bill total')} {formatMoney(order.pricing.total)}</small>}</div>
+            <p className="checkout-test-notice">{settlementLabel(order.settlement)} · {text('โทเคนทดสอบ ไม่ใช่เงินจริงที่แลกคืนได้', 'test tokens, not redeemable money')}</p></>}
             {!progress && <div className="checkout-method" aria-label={text('วิธีชำระเงินที่รองรับ', 'Available payment method')}>
               <span className="checkout-method-icon" aria-hidden="true">▣</span>
               <div><strong>{wallet?.name || primaryChoice?.name || text('กระเป๋า Solana · Phantom', 'Solana wallet · Phantom')}</strong><small>{wallet ? text('เชื่อมต่อแล้ว', 'Connected') : primaryChoice ? text('กระเป๋าที่พบในเบราว์เซอร์นี้', 'Wallet available in this browser') : text('เปิดบิลนี้ในเบราว์เซอร์ Phantom', 'Open this bill in the Phantom browser')}</small></div>
@@ -249,6 +252,8 @@ export default function Payment({ accessToken, terminal = false }: { accessToken
               {order.settlement.assetId === 'usdc-devnet' && !hasSavedPayment && <button className="secondary" disabled={blocked} onClick={payX402}>{text('ชำระ USDC ตามยอดผ่าน x402 V2', 'Pay exact USDC via x402 V2')}</button>}
               {hasSavedX402 && <p role="status">{text('มีการอนุมัติ x402 ที่บันทึกไว้ ตรวจธุรกรรมเดิม ไม่ลงนามใหม่', 'Saved x402 authorization: check the same payment, never sign a replacement')}</p>}
             </section>}
+            {/* BitPOS LN edition: Lightning invoice alongside the Solana wallet flow. */}
+            {!hasSavedPayment && !acceptanceEnded && !confirming && !sending && (!expired || final) && <LightningPay accessToken={accessToken} language={language} final={!!final} orderVersion={order.version} onPaid={setLnPaid} />}
             {busy && <p className="checkout-help" role="status" aria-live="polite" aria-atomic="true">{stageText}</p>}
             {paid && <section className="checkout-wallet">{orderAgainUrl && <a className="checkout-primary" href={orderAgainUrl}>{text('สั่งอาหารใหม่', 'Order again · start a new order')}</a>}<button className="checkout-primary" disabled={busy || done} onClick={() => void action(async () => { const result = await api<{done:boolean;returnUrl:string|null}>(`/pay/${encodeURIComponent(accessToken)}/dismiss`, {}); if (!result.done) throw new Error('Completion unavailable. Retry Done.'); if (result.returnUrl && order) { const entry = result.returnUrl.match(/^\/table\/([A-Za-z0-9_-]{43})$/)?.[1]; if (entry) finishGuestOrder(entry, order); } setReturnUrl(result.returnUrl); if (result.returnUrl) setReturnAt(Date.now() + 10000); setDone(true); })}>{done ? returnUrl ? text('เสร็จแล้ว · กำลังกลับเมนู…', 'Done · Returning to menu…') : text('เสร็จแล้ว', 'Done') : text('เสร็จแล้ว', 'Done')}</button>{done && returnUrl && <button type="button" className="checkout-secondary" onClick={() => location.assign(returnUrl)}>{text('เปิดเมนูตอนนี้', 'Open menu now')}</button>}{done && <p className="checkout-help">{returnUrl ? text('จะเปิดเมนูในอีก 10 วินาที', 'The menu will reopen in 10 seconds.') : text('ยืนยันการชำระแล้ว กลับแอป BitPOS เพื่อดูออเดอร์', 'Payment is confirmed. Return to the BitPOS app to view your order.')}</p>}</section>}
           </>}

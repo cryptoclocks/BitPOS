@@ -50,6 +50,7 @@ export const apiRoutes: [RegExp, readonly string[]][] = [
   [/^menu$/, ['GET']], [/^settings$/, ['GET', 'PUT']],
   [/^settings\/pricing$/, ['GET', 'PUT']],
   [/^settings\/payment-assets$/, ['GET', 'PUT']],
+  [/^settings\/ln$/, ['GET', 'PUT']],// BitPOS LN edition
   [/^settings\/collection$/, ['GET', 'PUT']],
   [/^settings\/rewards$/, ['GET', 'PUT']],
   [/^settings\/loyalty$/, ['GET', 'PUT']],
@@ -164,5 +165,8 @@ export const apiRoutes: [RegExp, readonly string[]][] = [
   [/^pay\/[A-Za-z0-9_-]+\/(challenge|bind|attempt|submit|dismiss)$/, ['POST']],
   [/^pay\/[A-Za-z0-9_-]+\/customer\/(challenge|verify|session|use|revoke)$/, ['POST']],
   [/^pay\/[A-Za-z0-9_-]+\/x402$/, ['POST']],
+  // BitPOS LN edition: Lightning invoice for this bill (the LNbits webhook never passes through this proxy).
+  [/^pay\/[A-Za-z0-9_-]+\/ln$/, ['GET']],
+  [/^pay\/[A-Za-z0-9_-]+\/ln\/invoice$/, ['POST']],
   [/^x402\/supported$/, ['GET']],
 ];

@@ -1,0 +1,19 @@
+/* BitPOS LN edition (2026-12-06). See ln/PROVENANCE.md. */
+.ln-pay{margin-top:1rem;padding:1rem;border:1px solid #f7931a55;border-radius:16px;background:linear-gradient(180deg,#fff8ef,#fff);display:grid;gap:.75rem}
+.ln-pay-head{display:flex;gap:.75rem;align-items:center}
+.ln-pay-head small{display:block;color:#6b5a48;font-size:.82rem}
+.ln-bolt{display:grid;place-items:center;width:2.4rem;height:2.4rem;border-radius:50%;background:#f7931a;color:#fff;font-size:1.25rem;flex:none}
+.ln-pay-start{width:100%;background:#f7931a;border-color:#f7931a}
+.ln-pay-invoice{display:grid;gap:.5rem;justify-items:center;text-align:center}
+.ln-pay-qr{display:block;background:#fff;padding:.5rem;border-radius:12px;box-shadow:0 1px 6px #0002}
+.ln-pay-qr img{display:block;width:min(70vw,280px);height:auto;image-rendering:pixelated}
+.ln-pay-qr.is-loading{width:min(70vw,280px);aspect-ratio:1;display:grid;place-items:center;color:#6b5a48}
+.ln-pay-amount{margin:0;display:grid}
+.ln-pay-amount strong{font-size:1.6rem;color:#b35f00}
+.ln-pay-amount span,.ln-pay-rate,.ln-pay-note,.ln-pay-wait{color:#6b5a48;font-size:.85rem;margin:0}
+.ln-pay-timer{margin:0;font-weight:600}
+.ln-pay-timer.is-low{color:#b42318}
+.ln-pay-actions{display:flex;gap:.5rem;flex-wrap:wrap;justify-content:center}
+.ln-pay-paid{display:grid;gap:.25rem;padding:.75rem;border-radius:12px;background:#ecfdf3;color:#05603a}
+.ln-pay-paid.is-late{background:#fffaeb;color:#93370d}
+.ln-pay-expired{display:grid;gap:.5rem}

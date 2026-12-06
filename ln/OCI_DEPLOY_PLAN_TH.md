@@ -1,0 +1,57 @@
+<!-- BitPOS LN edition, 2026-12-06. See ln/PROVENANCE.md. -->
+# แผนขึ้น OCI: BitPOS LN (Lightning)
+
+สถานะ: **ข้อเสนอ ยังไม่ได้ทำอะไรบนเซิร์ฟเวอร์** · ตรวจแบบอ่านอย่างเดียวเมื่อ 6 ธ.ค. 2026
+
+## 1. สิ่งที่พบจากการตรวจ
+
+| เรื่อง | ผล | ผลต่อแผน |
+|---|---|---|
+| Solana ตัวที่รันจริง | `~/bitpos-runtime` ตรงกับ branch `codex/bitpos-h2-local-scope-20261027` (`e9d8afd6`) ไฟล์ตรงกันทุก byte (เทียบ `index.ts`, `orders.ts`) | **ฐานของ LN ตอนนี้เก่ากว่าตัวที่รันจริง** |
+| Migration บน DB จริง | มี 238 ไฟล์ รวม 138–198 (Solana), 300–330 (Meta), 400–406 (PayPal), 500–503 (NEAR) ยังไม่มี 600 | ขั้น 0 เสร็จแล้ว: โค้ด LN ย้ายไปอยู่บน `e9d8afd6` และทดสอบกับ schema 238 ไฟล์ + 600 แล้ว |
+| งานที่ยังไม่ commit ในโฟลเดอร์หลัก | ไฟล์ทั้ง 340 ไฟล์มีอยู่ใน h2 แล้ว (275 ไฟล์ตรงกัน, 65 ไฟล์เป็นรุ่นเก่ากว่า h2) | งานนี้เป็นรุ่นก่อนหน้าของ h2 |
+| BitPOS ตัวอื่น | runtime/meta/paypal/near ใช้ `network_mode: host` | host network ต่อเข้า docker network ไม่ได้ |
+| DB | `bitpos-staging-db-1` อยู่ใน `bitpos-staging_default` (ไม่ใช่ internal) | container LN ต่อ network นี้เพื่อใช้ DB และออก internet (ดึงราคา BTC) ได้ |
+| พอร์ตที่ใช้แล้ว | 3102–3106, 4321–4381 | LN ใช้ **3108** (API) และ **4391** (เว็บ) |
+| Image | `bitpos-runtime:current` (966 MB) | pin ใหม่เป็น `bitpos-ln-base:pinned` โดยไม่ build เพราะดิสก์ใช้ไปแล้ว 91% |
+| Cloudflare tunnel | ใช้ token และตั้ง route ในหน้า dashboard | ต้องเพิ่ม hostname ผ่าน dashboard |
+
+## 2. โครงที่เสนอ
+
+```
+ลูกค้า ─ Cloudflare ─ ln-pay.cashlessthailand.com ─► 127.0.0.1:4391  bitpos-ln-web   (host network, ไม่มี secret)
+                                                          │ /api allow-list
+                                                          ▼
+                                     127.0.0.1:3108  bitpos-ln-api ─┬─ bitpos-staging_default ─► bitpos-staging-db-1 (DB เดิม)
+                                     bitpos-ln-worker               │                           + ออก internet: ราคา BTC
+                                                                    └─ bitpos-lnbits (internal ใหม่) ─► lnbits-clean:5000
+                                                                                                      (webhook ย้อนกลับทางเดียวกัน)
+lnbits-clean ─ wallet-private (internal เดิม) ─► lnd-clean      ← ไม่แตะ
+```
+
+- `bitpos-lnbits` เป็นแบบ **internal** มีแค่ `lnbits-clean` กับ `bitpos-ln-api/worker` ทำให้ LNbits ยังออก internet ไม่ได้ และ LND ยังอยู่เฉพาะ `wallet-private`
+- API/worker ใช้ `DATABASE_URL` และ `AUTH_URL` ชุดเดิมจาก `runtime.env` แต่เปลี่ยน host เป็นชื่อ container ใน network (`bitpos-staging-db-1:5432`, `bitpos-staging-auth-1:9999`) ใช้ role `bitpos_app` ตัวเดิม
+- key: สร้าง `~/bitpos-private/ln/wallets.json` (mode 600) บนเซิร์ฟเวอร์โดยตรง โดยอ่าน invoice key จาก DB ของ LNbits แบบ read-only ทำให้ key ไม่ต้องเดินทางผ่าน Mac
+- `LN_WEBHOOK_BASE_URL=http://bitpos-ln-api:3108` ถ้า LNbits ไม่ยอมยิง webhook ไป IP ภายใน worker ยังเช็กทุก 3 วินาทีอยู่แล้ว
+- เพดานต่อบิล `max_invoice_sat` = 40,000 (inbound ที่เหลือราว 48,000)
+
+## 3. ขั้นตอน (ขออนุมัติทีละขั้น)
+
+| ขั้น | งาน | ทำที่ไหน | ย้อนกลับ |
+|---|---|---|---|
+| **0** ✅ เสร็จ 6 ธ.ค. | ย้ายโค้ด LN (ไฟล์ใหม่ + hook 4 จุด) ไปตั้งบน `e9d8afd6` (ตัวที่รันจริง) แล้วรันเทสต์ใหม่กับ schema ที่มี migration ครบ 238 ไฟล์ + 600 แล้ว commit ใน branch local | Mac | ลบ branch |
+| 1 | เขียน `tools/ln/deploy-oci.sh` (preflight แบบอ่านอย่างเดียว / `--apply`) และ `infra/ln/compose.yaml` ตามแบบ NEAR แล้วรัน preflight | Mac + อ่านเซิร์ฟเวอร์ | — |
+| 2 | backup schema `bitpos` (pg_dump) แล้ว apply **600 ไฟล์เดียว** ซึ่งเป็นแบบเพิ่มอย่างเดียว | เซิร์ฟเวอร์ | `DROP` ตาราง `ln_*` / restore |
+| 3 | สร้าง network `bitpos-lnbits --internal` แล้ว `docker network connect` ให้ `lnbits-clean` (ต่อสดได้ ไม่ต้องรีสตาร์ท) จากนั้น backup `/srv/lightning-clean-20261109/compose.json` และเพิ่ม network นี้ลงไปให้คงอยู่ | เซิร์ฟเวอร์ (root) | `network disconnect` + คืน backup |
+| 4 | สร้าง `~/bitpos-private/ln/{ln.env,wallets.json}` (mode 600) | เซิร์ฟเวอร์ | ลบไฟล์ |
+| 5 | `docker compose -p bitpos-ln up -d` เฉพาะ project ตัวเอง แล้วเช็ก health | เซิร์ฟเวอร์ | `compose -p bitpos-ln down` |
+| 6 | เพิ่ม hostname `ln-pay.` / `ln-pos.cashlessthailand.com` → `http://127.0.0.1:4391` | Cloudflare dashboard (คุณ) | ลบ hostname |
+| 7 | ผูก wallet `BITPOS-Lightning` กับร้าน แล้วจ่ายจริง 21 sats จากกระเป๋าของคุณ ตรวจออร์เดอร์, ยอดใน LNbits และ log `bitterm-payout` | คุณจ่าย, ผมตรวจ | ปิด `enabled` |
+
+สิ่งที่จะไม่ทำ: แตะ `lnd-clean` / `wallet-private` / Bitterm, รีสตาร์ท `lnbits-clean`, เปิดพอร์ตหรือ firewall, build image ใหม่, prune, `down` project อื่น, `--remove-orphans`
+
+## 4. เรื่องที่ต้องตัดสินใจ
+
+1. **ฐานโค้ด:** ย้าย LN ไปตั้งบน h2 (`e9d8afd6`) ซึ่งเป็นตัวที่รันจริง (แนะนำ) หรือคงฐานเดิม
+2. **ร้านที่จะรับ Lightning:** ร้านเดิมที่มีอยู่ (เช่น Purple Cafe ซึ่งใช้ DB ร่วมกับ Solana/Meta) หรือสร้างร้านใหม่ "BitPOS Lightning"
+3. **โดเมน:** `ln-pay` / `ln-pos.cashlessthailand.com` หรือชื่ออื่น

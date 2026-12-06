@@ -55,6 +55,7 @@ import {avatar,hash,challengeMessage,liveOrder} from '../../../packages/domain/s
 import {build,validateSigned,assertPaymentMessage} from './payments';
 import {frozenAttempt,paymentAssets,selectPaymentAsset,merchantPaymentAssets} from './payment-assets';
 import {paymentStream} from './payment-stream';
+import {lnRequest,lnSettings} from './ln/http';// BitPOS LN edition
 import {associateProvenWallet} from './wallet-proof';
 import {attachDevices} from './devices';
 import {tableRequest} from './table-ordering';
@@ -217,6 +218,7 @@ export async function handle(req:http.IncomingMessage){
  if(path==='/api/loyalty/bind/challenge'||path==='/api/loyalty/bind'){const r=await loyaltyPublicRequest(path,method??'GET',input);if(r!==undefined)return r;}
  if(path.startsWith('/api/table/')){const checkout=await delegatedCheckoutRequest(path,method??'GET',input);if(checkout!==undefined)return checkout;const grants=await delegatedPaymentsRequest(path,method??'GET',input);if(grants!==undefined)return grants;const coffee=await coffeeCopilotRequest(path,method??'GET',input);if(coffee!==undefined)return coffee;const table=await tableRequest(path,method??'GET',input);if(table===undefined)fail('RESOURCE_NOT_FOUND',404);return table;}
  const customerAuth=await customerAuthRequest(path,method??'GET',input,typeof req.headers.origin==='string'?req.headers.origin:'');if(customerAuth!==undefined)return customerAuth;
+ const lightning=await lnRequest(path,method??'GET',input);if(lightning!==undefined)return lightning;// BitPOS LN edition
  const pay=path.match(/^\/api\/pay\/([^/]+)(?:\/(challenge|bind|attempt|submit|dismiss|assets|asset|menu))?$/);
  if(pay){const merchant=(await pool.query('SELECT bitpos.resolve_access($1) AS merchant',[pay[1]])).rows[0]?.merchant;if(!merchant)fail('RESOURCE_NOT_FOUND',404)
  if(method==='POST'&&pay[2]==='attempt')return paymentAttempt(merchant,pay[1],input);
@@ -292,6 +294,7 @@ const merchant=session.merchant_id;
  const returned=await merchantFoodReturnRequest(db,url,method??'GET',input,session.current_role,hash(token));if(returned!==undefined)return returned;
  if(path==='/api/session'){if(method==='DELETE'){await db.query('DELETE FROM sessions WHERE token_hash=$1',[hash(token)]);await audit(db,merchant,session.user_id,'session.logout',session.user_id);return {ok:true};}if(method==='GET')return {userId:session.user_id,merchantId:merchant,role:session.current_role};}
  if(path==='/api/menu'&&method==='GET')return effectiveMenu(db,merchant);
+ if(path==='/api/settings/ln')return lnSettings(db,merchant,session.user_id,session.current_role,method??'',input);// BitPOS LN edition
  if(path==='/api/settings/payment-assets')return merchantPaymentAssets(db,merchant,session.user_id,session.current_role,method??'',input);
  if(path==='/api/inventory/stock'||path==='/api/inventory/movements'||path==='/api/inventory/reorder')return inventoryRequest(db,merchant,session.user_id,session.current_role,url,method??'GET',input);
  if(path==='/api/activity'&&method==='GET')return activityHistory(db,merchant,session.current_role,url);

@@ -1,3 +1,45 @@
+## BitPOS LN step 0: moved onto the deployed h2 base — 6 December 2026
+
+- The LN rail was moved from `a79544fc` (plus uncommitted Solana work) onto `e9d8afd6`, the h2 Solana runtime actually deployed on OCI. Tag `ln-baseline` now points there. Changes on top of h2: the new LN files and four hooks (`apps/api/src/index.ts`, `apps/worker/src/index.ts`, `apps/web/src/lib/api-routes.ts`, `apps/web/src/components/Payment.tsx`; +17/−3 lines). The previous tree is kept as a local stash.
+- Validation on the h2 base: `pnpm typecheck` PASS; `pnpm build` PASS; `tests/ln-rail.test.ts` 10/10. A disposable loopback Postgres was migrated with the same set as the server ledger (238 files, including Solana 138–198, Meta 300–330, PayPal 400–406 and NEAR 500–503) plus `600_ln_lightning.sql`, and migration 600 applied cleanly. `tests/ln-settlement.test.ts` 7/7 on that schema. A browser/API run on a v2 order used the mock LNbits fixture and real public BTC prices: 550 USD minor → 12,507 sats invoice → simulated payment → order PAID, stock decremented, `ln_payments` SETTLED via `status_poll`, and the pay page showed "Bitcoin · Lightning".
+- Committed only on local branch `lightning/lnbits-2026`; nothing pushed and no server change. Next: step 1 of `ln/OCI_DEPLOY_PLAN_TH.md` (deploy script plus read-only preflight), which needs the owner's approval.
+
+## BitPOS LN rail implemented locally — 6 December 2026
+
+- Added the Lightning payment rail in the LN worktree (committed locally in step 0): migration `600_ln_lightning.sql` (additive only: `ln_merchant_wallets`, `ln_invoices`, `ln_payments`, immutability guards, RLS, `ln_work_queue`/`ln_resolve_invoice`); `apps/api/src/ln/` (integer THB/USD→sats quote with ≥2 agreeing BTC price sources frozen per invoice, invoice-key-only LNbits client with transport-only retry, exact verification of paid/hash/wallet/msat/bolt11/order memo, idempotent issue, once-only settlement mirroring Solana effects: PAID + stock consumed, or late → RECOVERY); per-merchant HMAC webhook that only triggers a status read; worker lane `tickLightning`; `/api/settings/ln` (owner/manager, wallet must match the private key file); customer `LightningPay` QR panel (TH/EN, countdown, verified-paid receipt in sats).
+- Validation: `pnpm typecheck` PASS; `pnpm build` PASS; `tests/ln-rail.test.ts` 10/10; `tests/ln-settlement.test.ts` 7/7 against a disposable loopback Postgres with all 137 migrations, API connected as `bitpos_app` (RLS/grants exercised). Full suite: 384 pass / 2 fail / 161 skipped; the 2 failures (`coffee-repeat-cap`, `promotion-destination`, ZodError env) fail identically in the Solana main checkout. Browser preview with a MOCK LNbits fixture and real public BTC price feeds: invoice QR → simulated payment → page shows "Payment received 12,407 sats", order PAID, stock decremented, `verified_via=status_poll`.
+- Not done / known gaps: no real-node invoice paid yet; LN payments are not in the Solana `payments` table, so existing refund/receipt/report screens do not list them (staff see order status PAID/RECOVERY); no Mini firmware QR for LN; merchant settings UI for `/api/settings/ln` not built (API only); canceled-while-invoice-pending becomes RECOVERY and needs a manual Lightning refund.
+- Next: OCI plan for `bitpos-ln` compose + `bitpos-lnbits` network (per-step approval), apply migration 600 to the shared DB after backup, then a 21-sat real payment test.
+
+## BitPOS Lightning (LNbits) edition started — 6 December 2026
+
+- User requested a separate LN edition based on the Solana version, receiving sats through LNbits on their OCI. Created worktree `~/Desktop/BitPOS-LN` on local branch `lightning/lnbits-2026` from tag `ln-baseline` (`a79544fc`) plus the main checkout's uncommitted Solana work (selection and exclusions recorded in `ln/PROVENANCE.md`). Nothing committed or pushed.
+- Read-only server check: LND v0.21.6 SERVER_ACTIVE and synced; one 200,000-sat channel, remote 50,378 (≈48,378 sats receivable); LNbits 1.7.1 on LndRestWallet; no BitPOS wallet yet; `bitpos-staging` running; `bitpos-runtime-api/worker` use host networking, so the LN backend needs its own `bitpos-ln` compose project on a new `bitpos-lnbits` network. Bitterm payout showed no errors. No server change was made.
+- Stage B (same day): owner created LNbits wallet `BITPOS-Lightning` (id prefix `df77a4fa`). Its invoice/read key was read from the LNbits DB opened read-only and written straight to `~/.bitpos-ln/lnbits.env` (mode 600, never printed). A 1-sat test invoice (expiry 120 s, not paid) was created and its status read back as pending. The first create attempt returned LNbits 520 `Unable to connect to https://lnd-clean:8080` (LND logged a client-aborted TLS handshake); an immediate retry succeeded, and TLS cert/SAN and connectivity check out. The LN rail must therefore retry creation safely, binding only the hash it stores. LNbits also logs fiat-rate lookup failures (no internet by design), so BitPOS must compute THB→sats itself. Bitterm payout: no errors; inbound unchanged at 50,378 sats.
+- Validation: byte-for-byte copy comparison, secret-pattern scan, `pnpm typecheck` PASS.
+- Next: owner creates `BITPOS-<shop>` wallet in LNbits UI → invoice key to `~/.bitpos-ln/` → 1-sat invoice test → implement `apps/api/src/ln/` rail with LNbits stub → server network/compose changes only after per-step approval. Plan: `ln/PLAN_TH.md`.
+
+## Local BitPOS runtime shutdown — 13 November 2026
+
+- User explicitly requested stopping all local BitPOS scripts and their listening ports because the service is online, plus cleaning unused temporary files. Disabled the delivery quota LaunchAgent and set the existing recovery policy enabled=false; original policy and process inventory retained privately in ~/.local/share/bitpos-maintenance/20261113-local-shutdown/.
+- Stopped identified BitPOS/BitPOS-PayPal/worktree development, fixture, Flutter test, Remotion, Python preview, OMP brokers/helpers, and BitPOS-launched ADB processes. Used SIGKILL only for identified survivors after SIGTERM. Gracefully stopped both local Postgres fixture clusters; their data directories are retained.
+- Removed only identified unused BitPOS temporary entries after checking current process arguments and open files. No repository source, payment evidence, credentials, local database data, or remote deployment was deleted or changed. Temporary cleanup manifest retained in the private maintenance folder.
+- Final local process and TCP listener checks found no remaining BitPOS working-directory processes or listening services. Unrelated LINE loopback listener and Apple rapportd listener remain. No remote deployment independence or health check performed.
+- Next: keep local runtime stopped until explicitly needed; re-enable the quota watcher/recovery policy only under a new user request.
+
+## Claude merchant implementation handoff planned — 4 November 2026
+
+- User requested design, implementation work packages and a copyable Claude prompt; no product implementation in this turn. Plan: `docs/plans/CLAUDE_MERCHANT_FEATURE_COMPLETION_TH_20261104.md`; prompt: `docs/plans/CLAUDE_MERCHANT_IMPLEMENT_PROMPT_20261104.md`.
+- M00–M14 cover the 18 comparison groups plus explicitly identified existing inventory/receipt parity, with dependencies, UI/data design and acceptance journeys. External integrations remain separately gated by actual access/evidence; preserve existing customer/rider/refund/payment/device behavior.
+- Next: user hands prompt to Claude. No agent launched, deployment or product changes performed.
+
+## Read-only Wongnai POS Manager comparison — 4 November 2026
+
+- User requested REA extraction and gap comparison only, no implementation. Report: `docs/research/WONGNAI_POS_MANAGER_GAP_TH_20261104.md` (18 feature groups; separates observed client code, BitPOS partial/missing, and unknown server/WebView behavior).
+- REA inspected/extracted supplied APKS and decoded package/exact class/method; Hermes v96 disassembly supplemented RN business/UI evidence. Private evidence retained outside repo at `/Users/cryptoclock/.local/share/bitpos-analysis/wongnai-pos-manager-20261104/`. Class inventory mismatch is recorded, not treated as success. No APK execution, login, app API requests, product code/config/DB edits, tests, or deployment.
+- Main gaps: merchant overview/reports, cash drawer reporting, employee management, complete menu CRUD and multichannel prices. Existing BitPOS options/CRM/promotions/delivery/refund are explicitly preserved in comparison. Next: user chooses scope after reviewing report; do not implement gaps automatically.
+
+
 ## Same-goal continuation and H2 consent integration —26 October2026
 
 - Resumed the existing paused goal; no replacement goal, duplicate author or quota-reset claim. Original P30 Terra author resumed successfully. Kitchen four-lane composition passed five intercepted browser cases; Thai labels and populated coverage for all four real fulfillment lanes are being finished under the same lease.

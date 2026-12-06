@@ -17,6 +17,7 @@ import {createMobilePushWorker} from './mobile-push';
 import {createFoodSearchWorker} from './food-search';
 import {readFoodNavigationConfig} from '../../api/src/food-navigation-provider';
 import {createDriverSettlementRuntime} from './driver-settlement-runtime';
+import {tickLightning} from './ln/lightning';// BitPOS LN edition
 import {createFoodRefundRuntime} from './food-refund-runtime';
 import {createStoreRefundRuntime} from './store-refund-runtime';
 import {createLoyaltyRuntime,tickLoyalty} from './loyalty';
@@ -119,6 +120,7 @@ export async function runWorker(signal:AbortSignal,fixture?:PromotionJobFixture)
   {tick,unavailable:'Reconciliation unavailable; durable state retained'},
   {tick:tickRidePrivacy,unavailable:'Ride privacy maintenance unavailable; expired location/text remain hidden by TTL reads'},
   {tick:tickOnlineAcceptance,unavailable:'Online acceptance unavailable; durable state retained'},
+  {tick:tickLightning,unavailable:'Lightning invoice reconciliation unavailable; durable state retained'},
   {tick:tickScheduledOrders,unavailable:'Scheduled order release unavailable; durable state retained'},
   {tick:tickDelegatedGrants,unavailable:'Delegated lifecycle unavailable; durable state retained'},
   {tick:tickPromotions,unavailable:'Promotion lifecycle unavailable; durable state retained'},
