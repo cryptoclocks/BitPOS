@@ -6,6 +6,9 @@
 //       device for the BitPOS Mini, and the LN wallet binding taken from the private wallets file (walletId only).
 //   docker exec bitpos-ln-api-1 node --import tsx tools/ln/shop-oci.mts members <userId>:<role> ...
 //       add staff memberships (user ids from tools/ln/create-staff.sh).
+//   docker exec bitpos-ln-api-1 node --import tsx tools/ln/shop-oci.mts table
+//       give the counter screen a serving table (idempotent) so its idle tap shows the "Scan to order" QR
+//       (the table entry token only exists for a device assigned to a table).
 //   docker exec bitpos-ln-api-1 node --import tsx tools/ln/shop-oci.mts credential > <private file>
 //       rotate the Mini's device credential and print {ws_url, merchant, terminal} for the firmware provisioning helper.
 //       Refused on a terminal; the bearer token is never logged.
@@ -47,6 +50,15 @@ async function shop(){
  console.log(JSON.stringify({shop:SHOP,register:register!.id,counterDevice:counter.id,lnWallet:wallet.slice(0,8)+'…'}));
 }
 
+async function table(){
+ const counter=await tenant(SHOP,d=>d.query("SELECT id,table_id,assignment_generation::text AS g FROM devices WHERE merchant_id=$1 AND label='Counter screen' AND revoked_at IS NULL",[SHOP])).then(r=>r.rows[0] as {id:string;table_id:string|null;g:string}|undefined);
+ if(!counter)throw Error('run "shop" first');
+ const t=await one("SELECT id FROM merchant_tables WHERE merchant_id=$1 AND label='Counter' AND retired_at IS NULL",[SHOP])??await reg('/api/tables','POST',{label:'Counter'});
+ if(counter.table_id!==t.id)await reg('/api/devices/'+counter.id,'PATCH',{tableId:t.id,expectedAssignmentGeneration:counter.g});
+ const entry=await one('SELECT e.id FROM table_entries e JOIN devices d ON d.merchant_id=e.merchant_id AND d.id=e.device_id AND e.table_id=d.table_id AND e.assignment_generation=d.assignment_generation AND e.auth_generation=d.auth_generation WHERE d.id=$1',[counter.id]);
+ console.log(JSON.stringify({table:t.id,counterDevice:counter.id,entryReady:!!entry}));
+}
+
 async function members(pairs:string[]){
  for(const p of pairs){const [user,role]=p.split(':');
   if(!/^[0-9a-f-]{36}$/.test(user??'')||!['owner','manager','staff'].includes(role??''))throw Error('usage: members <userId>:<owner|manager|staff> ...');
@@ -66,5 +78,5 @@ async function credential(){
 }
 
 const [cmd,...rest]=process.argv.slice(2);
-try{if(cmd==='shop')await shop();else if(cmd==='members')await members(rest);else if(cmd==='credential')await credential();else console.log('usage: shop | members <userId>:<role>... | credential');}
+try{if(cmd==='shop')await shop();else if(cmd==='table')await table();else if(cmd==='members')await members(rest);else if(cmd==='credential')await credential();else console.log('usage: shop | table | members <userId>:<role>... | credential');}
 finally{await pool.end();}

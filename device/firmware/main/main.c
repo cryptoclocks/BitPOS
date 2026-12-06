@@ -750,7 +750,7 @@ static void qr_scene(void) {
     lv_obj_t *amount=label(ui.body,ui.amount,20,203,223,&lv_font_montserrat_20);
     lv_label_set_long_mode(amount,LV_LABEL_LONG_WRAP);
     lv_obj_set_height(amount,50);
-    table_button("Lightning",20,262,105,T_LN,0,connected&&table.synchronized&&!table.saved.pending.kind);
+    table_button("Lightning " LV_SYMBOL_CHARGE,20,262,105,T_LN,0,connected&&table.synchronized&&!table.saved.pending.kind);
     table_button("Cancel",131,262,105,T_CANCEL,0,connected&&table.synchronized&&current.can_cancel&&!table.saved.pending.kind);
 }
 /* BitPOS LN edition: BOLT11 QR. Upper case keeps it in the compact alphanumeric QR mode. */
@@ -797,7 +797,7 @@ static void sats_text(const char *digits,char *out,size_t cap) {
 static void ln_scene(void) {
     ln_view_t v;bitpos_ln_get(&v);
     bool mine=!strcmp(v.order,current.order);
-    tint(label(ui.body,"Lightning",20,82,220,&lv_font_montserrat_28),ORANGE);
+    tint(label(ui.body,"Lightning " LV_SYMBOL_CHARGE,20,82,220,&lv_font_montserrat_28),ORANGE);
     label(ui.body,"Scan with a bitcoin\nLightning wallet.",20,122,225,&lv_font_montserrat_14);
     lv_obj_t *panel=box(ui.body,251,75,211,211,0xffffff,8);
     const char *problem=NULL;
@@ -952,7 +952,7 @@ static void render(bool navigation) {
     lv_image_set_pivot(logo,0,0);
     lv_obj_set_pos(logo,18,8);
     lv_image_set_scale(logo,170);
-    tint(label(root,connected?(table.synchronized?"LIGHTNING":"SYNCING"):"OFFLINE",316,15,104,&lv_font_montserrat_14),MUTED);
+    tint(label(root,connected?(table.synchronized?"LIGHTNING " LV_SYMBOL_CHARGE:"SYNCING"):"OFFLINE",316,15,104,&lv_font_montserrat_14),MUTED);
     const char *serving=current.order[0]?current.label:table.serving;
     char short_place[96];unsigned fixture_table;int matched=0;
     if(sscanf(serving,"Devnet demo table %u%n",&fixture_table,&matched)==1&&serving[matched]=='\0'){
