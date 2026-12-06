@@ -1,3 +1,9 @@
+## BitPOS LN step 1: deploy script and read-only OCI preflight — 6 December 2026
+
+- Added `infra/ln/compose.yaml` (project `bitpos-ln`; api/worker on `bitpos-staging_default` plus the new internal `bitpos-lnbits`; api published only on 127.0.0.1:3108; web on host 127.0.0.1:4391; no Solana keys mounted) and `tools/ln/deploy-oci.sh` (read-only preflight by default with ok/FAIL/TODO; `--apply` refuses while any TODO remains, touches only `bitpos-ln` and rolls back if unhealthy). Also `tools/ln/oci-preflight.ts`. The worker on OCI runs only the Lightning lane through the new `apps/worker/src/ln/main.ts`, so Solana refunds, payouts and loyalty are never run twice. `tools/ln/seed-demo.mts` now frees a settled local counter screen.
+- Validation: typecheck PASS; the LN worker refuses to start without LN config; locally the worker alone settled a mock-paid invoice (order PAID, `ln_payments` SETTLED via `worker`). The OCI preflight passed: 20G disk, runtime image present, ports 3108/4391 free, DB/auth reachable network, `lnbits-clean` still on `wallet-private`, modules 229 files / 0 missing, and compose valid with uid 1001. TODO: steps 2 (migration 600), 3 (network) and 4 (private files). The only server write was the staging folder `~/bitpos-ln/preflight`; no service, network, DB or file outside it was changed.
+- Next: step 2 (pg_dump backup of schema `bitpos`, then apply only `600_ln_lightning.sql`), which needs the owner's approval.
+
 ## BitPOS LN step 0: moved onto the deployed h2 base — 6 December 2026
 
 - The LN rail was moved from `a79544fc` (plus uncommitted Solana work) onto `e9d8afd6`, the h2 Solana runtime actually deployed on OCI. Tag `ln-baseline` now points there. Changes on top of h2: the new LN files and four hooks (`apps/api/src/index.ts`, `apps/worker/src/index.ts`, `apps/web/src/lib/api-routes.ts`, `apps/web/src/components/Payment.tsx`; +17/−3 lines). The previous tree is kept as a local stash.
@@ -4027,3 +4033,11 @@ All 207 files ran to completion in one sequential pass on the scratch Postgres: 
 - Owner decided the refund plan's step 2 (evaluating the Solana Commerce Program) is **not needed**; the owner-signed refund (step 1, verified FINALIZED on OCI) is the chosen design.
 - Deleted (all regenerable, none tracked): the test scratchpad (scratch Postgres clusters, fake OTP server, result files, screenshots, built web copy), the LVGL/cJSON/mbedtls copies under `device/firmware/managed_components/` and `local/toolchains/esp-idf/components/` (the firmware host-consumer tests `daily-catalog`/`usdg-playlist` need them copied again), and the pip cache. Mobile `.dart_tool`/`build` caches (~26 GB) were left alone.
 - Runtime requirement restated: the product must run on OCI (https://pos.cashlessthailand.com) with no dependency on this Mac's local servers. After stopping every local server started by this session, the public site still answers HTTP 200; no tunnel process (cloudflared) runs on the Mac. A full signed-in order flow was not repeated at this moment.
+
+
+### Cloudflare LN domains configured — 6 December 2026
+
+- Owner explicitly authorized both `ln-pay.cashlessthailand.com` and `ln-pos.cashlessthailand.com` to the same `bitpos-ln-web` through existing BitPOS tunnel. Added published application routes 15 and 16 to `http://127.0.0.1:4391`, as specified in `ln/OCI_DEPLOY_PLAN_TH.md`. Existing 14 route destinations/services retained.
+- Tunnel ID: `900db8a8-27b3-47e2-bcef-5f8707aeec27`. Dashboard confirmed successful creation of both CNAME records to this tunnel's `.cfargotunnel.com` hostname. Public resolver 1.1.1.1 resolves both names to Cloudflare IPs `104.21.57.40` and `172.67.189.29`.
+- HTTPS with certificate verification and public DNS IP override returns HTTP 502 for both. Local Mac resolver initially caches no-record results. OCI read-only check: connection to `127.0.0.1:4391` fails and no `bitpos-ln*` containers are running. This verifies routing setup, not application availability.
+- No deployment, database migration, secret extraction, payment, or unrelated service change performed. Next: complete the separately scoped BitPOS-LN deployment, start web on loopback4391, then repeat normal public HTTPS and app/API checks.

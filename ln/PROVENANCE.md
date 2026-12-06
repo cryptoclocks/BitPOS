@@ -21,4 +21,6 @@ New LN code lives only in the paths listed in `ln/PLAN_TH.md` §2. Log every pre
 
 New LN files (2026-12-06): `supabase/migrations/600_ln_lightning.sql`, `apps/api/src/ln/{amount,rates,lnbits,config,service,http}.ts`, `apps/worker/src/ln/lightning.ts`, `apps/web/src/components/ln/LightningPay.tsx`, `apps/web/src/lib/ln-invoice.ts`, `apps/web/src/styles/ln.css`, `tests/ln-rail.test.ts`, `tests/ln-settlement.test.ts`, `tools/ln/apply-test-db.mts`, `tools/ln/{mock-lnbits,dev-api,seed-demo}.mts` (local fixtures only).
 
+Step 1 (2026-12-06): `apps/worker/src/ln/main.ts` (Lightning-only worker entry), `infra/ln/compose.yaml` and `tools/ln/deploy-oci.sh`, adapted from the NEAR edition files of the same names, and `tools/ln/oci-preflight.ts`, copied from `tools/near/oci-preflight.ts`.
+
 No existing table, trigger or SQL function is altered by migration 600.

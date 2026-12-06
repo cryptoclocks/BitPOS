@@ -1,7 +1,7 @@
 <!-- BitPOS LN edition, 2026-12-06. See ln/PROVENANCE.md. -->
 # แผนขึ้น OCI: BitPOS LN (Lightning)
 
-สถานะ: **ข้อเสนอ ยังไม่ได้ทำอะไรบนเซิร์ฟเวอร์** · ตรวจแบบอ่านอย่างเดียวเมื่อ 6 ธ.ค. 2026
+สถานะ: **ขั้น 0–1 เสร็จแล้ว ยังไม่ได้แก้บริการใดบนเซิร์ฟเวอร์** (มีแค่ไฟล์ staging ใน `~/bitpos-ln/preflight`) · 6 ธ.ค. 2026
 
 ## 1. สิ่งที่พบจากการตรวจ
 
@@ -33,6 +33,10 @@ lnbits-clean ─ wallet-private (internal เดิม) ─► lnd-clean      �
 - API/worker ใช้ `DATABASE_URL` และ `AUTH_URL` ชุดเดิมจาก `runtime.env` แต่เปลี่ยน host เป็นชื่อ container ใน network (`bitpos-staging-db-1:5432`, `bitpos-staging-auth-1:9999`) ใช้ role `bitpos_app` ตัวเดิม
 - key: สร้าง `~/bitpos-private/ln/wallets.json` (mode 600) บนเซิร์ฟเวอร์โดยตรง โดยอ่าน invoice key จาก DB ของ LNbits แบบ read-only ทำให้ key ไม่ต้องเดินทางผ่าน Mac
 - `LN_WEBHOOK_BASE_URL=http://bitpos-ln-api:3108` ถ้า LNbits ไม่ยอมยิง webhook ไป IP ภายใน worker ยังเช็กทุก 3 วินาทีอยู่แล้ว
+- **worker ของ LN ทำเฉพาะงาน Lightning** (`apps/worker/src/ln/main.ts`) เพราะ worker ตัวเต็มทำงานคืนเงิน จ่ายไรเดอร์ และ loyalty ของ Solana ด้วย ซึ่ง `bitpos-runtime-worker` รันอยู่แล้ว ถ้ารันซ้ำจะทำงานซ้อนกัน
+- API ของ LN ไม่มี key Solana (`DEVNET_PRIVATE_DIR` ชี้ไปที่ว่าง) จึงเซ็นธุรกรรม Solana ไม่ได้ และ demo quick sign-in ใช้ไม่ได้ ส่วนการล็อกอินร้านปกติผ่าน auth ยังใช้ได้
+- API ฟังพอร์ต 3001 ใน container และเปิดให้ host ที่ `127.0.0.1:3108` เท่านั้น ส่วน webhook ใช้ `http://bitpos-ln-api:3001`
+- ใน `ln.env` (ขั้น 4) ต้องเปลี่ยน host ของ `DATABASE_URL`/`ADMIN_DATABASE_URL` เป็น `bitpos-staging-db-1:5432` และ `AUTH_URL` เป็น `http://bitpos-staging-auth-1:9999` ส่วน URL DB อื่นใน runtime.env ที่ชี้ `127.0.0.1` จะใช้ไม่ได้ใน container นี้ ทำให้ฟีเจอร์ food/push ปิดอยู่ใน LN ซึ่งไม่กระทบการรับเงิน
 - เพดานต่อบิล `max_invoice_sat` = 40,000 (inbound ที่เหลือราว 48,000)
 
 ## 3. ขั้นตอน (ขออนุมัติทีละขั้น)
@@ -40,7 +44,7 @@ lnbits-clean ─ wallet-private (internal เดิม) ─► lnd-clean      �
 | ขั้น | งาน | ทำที่ไหน | ย้อนกลับ |
 |---|---|---|---|
 | **0** ✅ เสร็จ 6 ธ.ค. | ย้ายโค้ด LN (ไฟล์ใหม่ + hook 4 จุด) ไปตั้งบน `e9d8afd6` (ตัวที่รันจริง) แล้วรันเทสต์ใหม่กับ schema ที่มี migration ครบ 238 ไฟล์ + 600 แล้ว commit ใน branch local | Mac | ลบ branch |
-| 1 | เขียน `tools/ln/deploy-oci.sh` (preflight แบบอ่านอย่างเดียว / `--apply`) และ `infra/ln/compose.yaml` ตามแบบ NEAR แล้วรัน preflight | Mac + อ่านเซิร์ฟเวอร์ | — |
+| **1** ✅ เสร็จ 6 ธ.ค. | เขียน `tools/ln/deploy-oci.sh` (preflight แบบอ่านอย่างเดียว / `--apply`) และ `infra/ln/compose.yaml` ตามแบบ NEAR แล้วรัน preflight | Mac + อ่านเซิร์ฟเวอร์ | — |
 | 2 | backup schema `bitpos` (pg_dump) แล้ว apply **600 ไฟล์เดียว** ซึ่งเป็นแบบเพิ่มอย่างเดียว | เซิร์ฟเวอร์ | `DROP` ตาราง `ln_*` / restore |
 | 3 | สร้าง network `bitpos-lnbits --internal` แล้ว `docker network connect` ให้ `lnbits-clean` (ต่อสดได้ ไม่ต้องรีสตาร์ท) จากนั้น backup `/srv/lightning-clean-20261109/compose.json` และเพิ่ม network นี้ลงไปให้คงอยู่ | เซิร์ฟเวอร์ (root) | `network disconnect` + คืน backup |
 | 4 | สร้าง `~/bitpos-private/ln/{ln.env,wallets.json}` (mode 600) | เซิร์ฟเวอร์ | ลบไฟล์ |
@@ -50,8 +54,13 @@ lnbits-clean ─ wallet-private (internal เดิม) ─► lnd-clean      �
 
 สิ่งที่จะไม่ทำ: แตะ `lnd-clean` / `wallet-private` / Bitterm, รีสตาร์ท `lnbits-clean`, เปิดพอร์ตหรือ firewall, build image ใหม่, prune, `down` project อื่น, `--remove-orphans`
 
+### ผล preflight ขั้น 1 (6 ธ.ค. 2026)
+
+`OCI_HOST=<user@oci-host> OCI_SSH_KEY=<private key path> tools/ln/deploy-oci.sh` ผ่าน: disk เหลือ 20G, image runtime พร้อม (จะ tag เป็น `bitpos-ln-base:pinned` โดยไม่ build), พอร์ต 3108/4391 ว่าง, DB/auth อยู่บน `bitpos-staging_default`, `lnbits-clean` ยังอยู่บน `wallet-private`, module ครบใน image (229 ไฟล์, 0 missing) และ compose file ใช้ได้ (uid 1001)
+ที่ยังเป็น TODO: ขั้น 2 (migration 600), ขั้น 3 (network `bitpos-lnbits` + บันทึกลง compose.json), ขั้น 4 (`ln.env`, `wallets.json`) โดย `--apply` จะไม่ยอมรันจนกว่า TODO จะหมด
+
 ## 4. เรื่องที่ต้องตัดสินใจ
 
-1. **ฐานโค้ด:** ย้าย LN ไปตั้งบน h2 (`e9d8afd6`) ซึ่งเป็นตัวที่รันจริง (แนะนำ) หรือคงฐานเดิม
+1. ~~ฐานโค้ด~~ ตัดสินแล้ว: ย้ายไปตั้งบน h2 `e9d8afd6` (ขั้น 0)
 2. **ร้านที่จะรับ Lightning:** ร้านเดิมที่มีอยู่ (เช่น Purple Cafe ซึ่งใช้ DB ร่วมกับ Solana/Meta) หรือสร้างร้านใหม่ "BitPOS Lightning"
 3. **โดเมน:** `ln-pay` / `ln-pos.cashlessthailand.com` หรือชื่ออื่น

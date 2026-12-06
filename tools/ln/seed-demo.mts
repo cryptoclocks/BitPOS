@@ -40,6 +40,8 @@ async function order(){
  // Local preview only: mark the counter screen connected (no physical device here).
  await tenant(SHOP,d=>d.query("UPDATE device_presence SET connection_generation=greatest(connection_generation,1),connection_id=coalesce(connection_id,gen_random_uuid()),connected_until=clock_timestamp()+interval '1 hour' WHERE merchant_id=$1",[SHOP]));
  await tenant(SHOP,d=>expireUnpaidOrders(d,SHOP));
+ // No real screen clears a settled bill here, so free the counter once its bill is closed.
+ await tenant(SHOP,d=>d.query("UPDATE device_screen_state s SET kind='idle',order_id=NULL,session_id=NULL,lease_until=NULL,screen_generation=s.screen_generation+1 FROM orders o WHERE s.merchant_id=$1 AND s.kind='order' AND o.merchant_id=s.merchant_id AND o.id=s.order_id AND o.status NOT IN ('AWAITING_WALLET','AWAITING_PAYMENT','CONFIRMING')",[SHOP]));
  const items=[{productId:MENU[0][0],qty:1},{productId:MENU[2][0],qty:1}];
  const q=await tenant(SHOP,d=>counterQuote(d,SHOP,register,{items,serving:{kind:'counter'}}));
  const created=await tenant(SHOP,d=>createRoutedOrder(d,SHOP,'register',register,{items:q.lines.map(l=>({productId:l.productId,qty:l.qty})),serving:{kind:'counter'},quoteId:q.id,priceVersion:q.priceVersion,idempotencyKey:randomUUID()}));

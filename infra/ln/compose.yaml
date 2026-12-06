@@ -1,0 +1,64 @@
+# BitPOS LN edition (2026-12-06). See ln/PROVENANCE.md and ln/OCI_DEPLOY_PLAN_TH.md. Adapted from infra/near/compose.yaml.
+# The Lightning edition on the OCI host, as its own compose project beside bitpos-runtime, -meta, -paypal and -near.
+# It reuses the runtime image without building: the image is pinned once as bitpos-ln-base:pinned, and the LN source
+# and prebuilt web are mounted read-only.
+#
+# Unlike the other editions, api and worker are on bridge networks rather than the host network:
+#   bitpos-staging_default  existing network of bitpos-staging-db-1 / -auth-1; also gives egress for BTC price feeds
+#   bitpos-lnbits           new INTERNAL network shared only with lnbits-clean (created in step 3); LNbits stays offline
+# The API listens on 3001 inside its container and is published only on 127.0.0.1:3108. The web uses the host network
+# on 127.0.0.1:4391 and holds no secrets. The Cloudflare tunnel sends ln-pay./ln-pos.<domain> to 4391.
+# Env: runtime.env (shared DB role and auth keys) then ln.env, which wins and rewrites DB/auth hosts to container names.
+# DEVNET_PRIVATE_DIR points at an empty path: this edition holds no Solana keys and cannot sign anything on Solana.
+# The worker runs only the Lightning lane (apps/worker/src/ln/main.ts), never the full Solana worker.
+# Deploy with tools/ln/deploy-oci.sh; never `down` other projects, never prune, never --remove-orphans.
+name: bitpos-ln
+x-ln: &ln
+  image: bitpos-ln-base:pinned
+  restart: unless-stopped
+  user: "${LN_UID:?}:${LN_GID:?}"
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+x-backend: &backend
+  <<: *ln
+  working_dir: /app/ln-src
+  env_file:
+    - /home/ubuntu/bitpos-private/runtime.env
+    - /home/ubuntu/bitpos-private/ln/ln.env
+  environment:
+    DEVNET_PRIVATE_DIR: /run/ln/no-solana-keys
+    LN_WALLETS_FILE: /run/ln/wallets.json
+  volumes:
+    - /home/ubuntu/bitpos-ln/src:/app/ln-src:ro
+    - /home/ubuntu/bitpos-private/ln/wallets.json:/run/ln/wallets.json:ro
+  networks:
+    staging: {}
+    lnbits: {aliases: [bitpos-ln-api]}
+services:
+  api:
+    <<: *backend
+    command: ["node", "--import", "tsx", "apps/api/src/index.ts"]
+    ports: ["127.0.0.1:3108:3001"]
+    mem_limit: 512m
+  worker:
+    <<: *backend
+    command: ["node", "--import", "tsx", "apps/worker/src/ln/main.ts"]
+    networks:
+      staging: {}
+      lnbits: {}
+    mem_limit: 256m
+  web:
+    <<: *ln
+    network_mode: host
+    working_dir: /app/ln-web
+    command: ["node", "server/entry.mjs"]
+    environment:
+      HOST: 127.0.0.1
+      PORT: "4391"
+      BITPOS_WEB_API_ORIGIN: http://127.0.0.1:3108
+    volumes: ["/home/ubuntu/bitpos-ln/web:/app/ln-web:ro"]
+    mem_limit: 384m
+networks:
+  staging: {name: bitpos-staging_default, external: true}
+  lnbits: {name: bitpos-lnbits, external: true}
