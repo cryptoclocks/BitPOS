@@ -4067,3 +4067,11 @@ All 207 files ran to completion in one sequential pass on the scratch Postgres: 
 - Backed up the Mini NVS region and otadata to `~/.bitpos-ln/` (private, mode 600). Rewrote NVS with the LN counter credential, keeping Wi-Fi; reset otadata so the device boots app0 (app1 still holds the Meta firmware).
 - The first LN build boot-looped (screen flashing): the static LN buffers and the internal-RAM task stack left about 51KB internal free, so `esp_wifi_init` aborted. Fixed by allocating the LN state, queue and task stack in PSRAM, lazily on the first Lightning tap. Header label changed from DEVNET to LIGHTNING.
 - Validation: app-only flash byte-verified; device presence true with connection generation 5 and last_seen advancing; frame capture shows the idle screen with LIGHTNING. Not yet verified on hardware: the Lightning button, BOLT11 QR rendering, or a real payment (the owner pays from their own wallet).
+
+### LN Mini Scan-to-order table and lightning bolt — 6 December 2026
+
+- Cause of "tap, no QR": the idle tap opens the "Scan to order" scene, whose QR is the table entry URL; the LN counter screen had no serving table, so it showed "Table QR not ready".
+- With owner approval, created table "Counter" (`0543ef8b…`) for BitPOS Lightning and assigned the Counter screen device (logic now in `tools/ln/shop-oci.mts table`, run inline in the api container). Register pairing unchanged. Verified: table entry exists; public `GET https://ln-pay…/api/table/<entry>` returns 200 with the shop menu; Mini reconnected (generation 6) and online.
+- Firmware: LV_SYMBOL_CHARGE bolt after "Lightning" on the header, the pay-screen button and the Lightning QR title. Flashed app0 (byte-verified); frame capture shows "LIGHTNING ⚡".
+- Pickup call already exists (Order center → Start preparing → Ready · call for pickup → Mini pickup scene with chime; firmware advertises `pickup_ready_v1`). Only paid orders are eligible, so it waits for the first real payment.
+- Not yet verified on hardware: the Scan-to-order QR render after the tap, the Lightning button/BOLT11 QR, pickup chime on the LN shop.
