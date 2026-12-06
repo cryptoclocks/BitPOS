@@ -386,6 +386,11 @@ static void handle_touch(touch_t touch) {
         case T_DISMISS:if(table.order_owner&&table.can_dismiss)begin_command(TC_DISMISS);break;
         case T_CANCEL:if(table.order_owner&&current.can_cancel)begin_command(TC_CANCEL);break;
         case T_PICKUP_ACK:begin_pickup_ack();break;
+        case T_LN: /* BitPOS LN edition: index 1 = Retry with a fresh idempotency key. */
+            if(table.order_owner&&payable()){if(touch.index==1||strcmp(ln_order,current.order))ln_attempt++;
+                snprintf(ln_order,sizeof(ln_order),"%s",current.order);bitpos_ln_request(current.qr,current.order,ln_attempt);}
+            break;
+        case T_LN_BACK:ln_order[0]=0;break;
         case T_PROMOTION_MENU:
             if(promotion_visible()&&begin_command(TC_OPEN)){presentation.entry=true;promotion_image_cancel();promotion_image_requested=false;}
             break;
@@ -772,6 +777,7 @@ static void consumer(void *arg) {
         }
         atomic_store(&consuming,true);
         touch_t touch;while(xQueueReceive(touches,&touch,0)==pdTRUE)handle_touch(touch);
+        {uint32_t g=bitpos_ln_generation();if(g!=ln_seen){ln_seen=g;if(ln_order[0]&&ui.kind==UI_QR)physical_render();}}
         uint32_t now=lv_tick_get();
         bool was_pickup=pickup.active;pickup_maintenance();
         if(was_pickup&&!pickup.active)physical_render();

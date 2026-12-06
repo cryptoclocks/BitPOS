@@ -108,7 +108,9 @@ if [ -f "$PRIV/ln.env" ]; then
   chk ADMIN_DATABASE_URL 'postgres(ql)?://[^@]+@bitpos-staging-db-1:5432/' "→ bitpos-staging-db-1:5432"
   chk AUTH_URL 'http://bitpos-staging-auth-1:9999$' "= http://bitpos-staging-auth-1:9999"
   chk LNBITS_URL 'http://lnbits-clean:5000$' "= http://lnbits-clean:5000"
-  chk LN_WEBHOOK_BASE_URL 'http://bitpos-ln-api:3001$' "= http://bitpos-ln-api:3001"
+  # LNbits refuses callback origins that its admin settings do not allow, so the webhook is off; the worker and the
+  # pay page read invoice status instead. If it is ever set, it must be the internal API name.
+  if grep -Eq '^LN_WEBHOOK_BASE_URL=' "$PRIV/ln.env"; then chk LN_WEBHOOK_BASE_URL 'http://bitpos-ln-api:3001$' "= http://bitpos-ln-api:3001"; else ok "ln.env no LN webhook (status polling)"; fi
   chk PUBLIC_URL 'https://ln-pos\.cashlessthailand\.com/?$' "= https://ln-pos.cashlessthailand.com"
   chk BITPOS_CUSTOMER_PUBLIC_URL 'https://ln-pay\.cashlessthailand\.com/?$' "= https://ln-pay.cashlessthailand.com"
   grep -Eqi '^[A-Z_]*(ADMIN_?KEY|MACAROON)=' "$PRIV/ln.env" && bad "ln.env must not hold an admin key or macaroon" || ok "ln.env holds no admin key/macaroon"

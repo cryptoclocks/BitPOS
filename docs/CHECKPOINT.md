@@ -1,3 +1,15 @@
+## BitPOS LN deployed on OCI (steps 2–5) and Mini Lightning QR — 6 December 2026
+
+- Owner asked to go live quickly, with a new shop and both Mini modes. Done on OCI:
+  - step 2: a pg_dump of schema `bitpos` on the host (1.2G), then `600_ln_lightning.sql` alone via `tools/ln/migrate-oci.sh`;
+  - step 3: internal network `bitpos-lnbits`, live-attached to `lnbits-clean` without a restart and persisted in `/srv/lightning-clean-20261109/compose.json` (backup kept);
+  - step 4: `~/bitpos-private/ln/{ln.env,wallets.json}` (mode 600; invoice key read from the LNbits DB opened read-only and never printed);
+  - step 5: `tools/ln/deploy-oci.sh --apply`. Health: api 401, web 200, api→LNbits reachable, worker running, other stacks unchanged.
+- Fix found during deploy: runtime.env pins `BITPOS_BIND_HOST=127.0.0.1`, so compose overrides it inside the API container. LNbits rejects internal callback origins (admin setting), so `LN_WEBHOOK_BASE_URL` was removed and settlement relies on status polling. LNbits settings were not changed.
+- New shop "BitPOS Lightning" (`4c4e4254-…0001`) via `tools/ln/shop-oci.mts shop`, plus owner/manager/staff accounts via `tools/ln/create-staff.sh`. The Mini credential was issued and the device websocket returned 101. Real check: a 2.00 USD bill produced a 4,567-sat LNbits invoice (not paid).
+- Firmware (`device/firmware/main/bitpos_ln.{c,h}` plus hooks): a "Lightning" button on the pay-QR screen POSTs to the public `/api/pay/<token>/ln/invoice` on the pinned pay origin and draws an upper-case `LIGHTNING:` BOLT11 QR, with Web QR/Retry buttons. Paid still comes only from the server order event. `tools/firmware/build.sh` PASS (app 0x195cb0, 21% free). Not flashed: no Mini on USB.
+- Pending: Cloudflare hostnames (owner; see `ln/OCI_DEPLOY_PLAN_TH.md`), Mini flash + NVS provisioning, first real payment.
+
 ## BitPOS LN step 1: deploy script and read-only OCI preflight — 6 December 2026
 
 - Added `infra/ln/compose.yaml` (project `bitpos-ln`; api/worker on `bitpos-staging_default` plus the new internal `bitpos-lnbits`; api published only on 127.0.0.1:3108; web on host 127.0.0.1:4391; no Solana keys mounted) and `tools/ln/deploy-oci.sh` (read-only preflight by default with ok/FAIL/TODO; `--apply` refuses while any TODO remains, touches only `bitpos-ln` and rolls back if unhealthy). Also `tools/ln/oci-preflight.ts`. The worker on OCI runs only the Lightning lane through the new `apps/worker/src/ln/main.ts`, so Solana refunds, payouts and loyalty are never run twice. `tools/ln/seed-demo.mts` now frees a settled local counter screen.

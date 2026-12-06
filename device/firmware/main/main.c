@@ -30,6 +30,7 @@
 #include "mbedtls/sha256.h"
 #include "bitpos_table.h"
 #include "bitpos_promotion.h"
+#include "bitpos_ln.h" /* BitPOS LN edition */
 #include "esp_random.h"
 #include <inttypes.h>
 #include "ccp_board.h"
@@ -49,7 +50,7 @@ static table_state_t table;
 static QueueHandle_t touches;
 typedef struct { int action; unsigned index; uint32_t generation; } touch_t;
 static atomic_uint touch_generation;
-enum { T_NAV=1,T_MENU,T_SOUND,T_MOTION,T_VIEW,T_DISMISS,T_IDLE,T_CANCEL,T_PICKUP_ACK,T_PROMOTION_MENU,T_DEVICE_STATUS };
+enum { T_NAV=1,T_MENU,T_SOUND,T_MOTION,T_VIEW,T_DISMISS,T_IDLE,T_CANCEL,T_PICKUP_ACK,T_PROMOTION_MENU,T_DEVICE_STATUS,T_LN,T_LN_BACK };
 static atomic_bool resync;
 static nvs_handle_t ordering_nvs;
 static uint64_t journal_sequence;
@@ -102,6 +103,8 @@ static struct {
 static char capability_request[TABLE_UUID];
 static uint32_t capability_sent_at;
 static int page; /* 0 clock, 1 bill, 2 QR, 3 server status/receipt */
+/* BitPOS LN edition: the bill whose Lightning invoice is on screen instead of the web pay QR. */
+static char ln_order[ID_MAX];static unsigned ln_attempt;static uint32_t ln_seen;
 static uint32_t last_flush_ms;
 
 static bool text(cJSON *o, const char *key, char *dst, size_t cap) {
@@ -747,7 +750,59 @@ static void qr_scene(void) {
     lv_obj_t *amount=label(ui.body,ui.amount,20,203,223,&lv_font_montserrat_20);
     lv_label_set_long_mode(amount,LV_LABEL_LONG_WRAP);
     lv_obj_set_height(amount,50);
-    table_button("Cancel",20,262,128,T_CANCEL,0,connected&&table.synchronized&&current.can_cancel&&!table.saved.pending.kind);
+    table_button("Lightning",20,262,105,T_LN,0,connected&&table.synchronized&&!table.saved.pending.kind);
+    table_button("Cancel",131,262,105,T_CANCEL,0,connected&&table.synchronized&&current.can_cancel&&!table.saved.pending.kind);
+}
+/* BitPOS LN edition: BOLT11 QR. Upper case keeps it in the compact alphanumeric QR mode. */
+#define LN_QR_SIZE 200
+LV_DRAW_BUF_DEFINE_STATIC(ln_bitmap,LN_QR_SIZE,LN_QR_SIZE,LV_COLOR_FORMAT_I1);
+static char ln_text[LN_BOLT11_MAX+16],ln_cached[LN_BOLT11_MAX+16];
+static uint8_t ln_work[qrcodegen_BUFFER_LEN_FOR_VERSION(20)],ln_code[qrcodegen_BUFFER_LEN_FOR_VERSION(20)];
+static bool ln_qr(lv_obj_t *parent,const char *bolt11) {
+    int n=snprintf(ln_text,sizeof(ln_text),"LIGHTNING:%s",bolt11);
+    if(n<=0||n>=(int)sizeof(ln_text))return false;
+    for(char *s=ln_text;*s;s++)*s=(char)toupper((unsigned char)*s);
+    lv_obj_t *canvas=lv_canvas_create(parent);lv_obj_set_pos(canvas,5,5);
+    if(strcmp(ln_cached,ln_text)){
+        if(!qrcodegen_encodeText(ln_text,ln_work,ln_code,qrcodegen_Ecc_MEDIUM,1,20,qrcodegen_Mask_AUTO,true)){lv_obj_delete(canvas);ln_cached[0]=0;return false;}
+        LV_DRAW_BUF_INIT_STATIC(ln_bitmap);lv_draw_buf_clear(&ln_bitmap,NULL);
+        lv_canvas_set_draw_buf(canvas,&ln_bitmap);
+        lv_canvas_set_palette(canvas,0,lv_color_to_32(lv_color_hex(0xffffff),LV_OPA_COVER));
+        lv_canvas_set_palette(canvas,1,lv_color_to_32(lv_color_hex(0x15101e),LV_OPA_COVER));
+        int modules=qrcodegen_getSize(ln_code),scale=LN_QR_SIZE/(modules+2),margin=(LN_QR_SIZE-modules*scale)/2;
+        if(scale<2){lv_obj_delete(canvas);ln_cached[0]=0;return false;}
+        uint8_t *pixels=(uint8_t *)ln_bitmap.data+8;
+        for(int my=0;my<modules;my++)for(int mx=0;mx<modules;mx++)if(qrcodegen_getModule(ln_code,mx,my))
+            for(int y=margin+my*scale;y<margin+(my+1)*scale;y++)for(int x=margin+mx*scale;x<margin+(mx+1)*scale;x++)pixels[y*ln_bitmap.header.stride+(x>>3)]|=(uint8_t)(0x80>>(x&7));
+        strcpy(ln_cached,ln_text);
+    }else lv_canvas_set_draw_buf(canvas,&ln_bitmap);
+    lv_obj_remove_flag(canvas,LV_OBJ_FLAG_CLICKABLE);return true;
+}
+static void sats_text(const char *digits,char *out,size_t cap) {
+    size_t n=strlen(digits),o=0;
+    for(size_t i=0;i<n&&o+2<cap;i++){out[o++]=digits[i];if((n-i-1)%3==0&&i+1<n&&o+2<cap)out[o++]=',';}
+    out[o]=0;
+}
+static void ln_scene(void) {
+    ln_view_t v;bitpos_ln_get(&v);
+    bool mine=!strcmp(v.order,current.order);
+    tint(label(ui.body,"Lightning",20,82,220,&lv_font_montserrat_28),ORANGE);
+    label(ui.body,"Scan with a bitcoin\nLightning wallet.",20,122,225,&lv_font_montserrat_14);
+    lv_obj_t *panel=box(ui.body,251,75,211,211,0xffffff,8);
+    const char *problem=NULL;
+    if(!mine||v.state==LN_LOADING||v.state==LN_NONE)problem="Creating\ninvoice...";
+    else if(v.state==LN_UNAVAILABLE)problem="Lightning is not\navailable for\nthis bill.";
+    else if(v.state==LN_FAILED)problem="Invoice failed.\nTap Retry.";
+    else if(!ln_qr(panel,v.bolt11))problem="QR unavailable.\nUse Web QR.";
+    if(problem)tint(label(panel,problem,12,72,187,&lv_font_montserrat_14),INK);
+    if(mine&&v.state==LN_READY){
+        char sats[40],shown[48];sats_text(v.sats,sats,sizeof(sats));snprintf(shown,sizeof(shown),"%s sats",sats);
+        lv_obj_t *s=label(ui.body,shown,20,165,223,&lv_font_montserrat_20);tint(s,ORANGE);
+    }
+    lv_obj_t *amount=label(ui.body,ui.amount,20,203,223,&lv_font_montserrat_14);
+    lv_label_set_long_mode(amount,LV_LABEL_LONG_WRAP);lv_obj_set_height(amount,40);tint(amount,MUTED);
+    table_button("Web QR",20,262,105,T_LN_BACK,0,true);
+    if(mine&&(v.state==LN_FAILED))table_button("Retry",131,262,105,T_LN,1,connected&&table.synchronized);
 }
 static void status_amount(void) {
     const lv_font_t *font=&lv_font_montserrat_32;
@@ -929,7 +984,7 @@ static void render(bool navigation) {
         case UI_IDLE:entry_scene(false);break;
         case UI_PHOTO:entry_scene(true);break;
         case UI_BILL:bill_scene();break;
-        case UI_QR:qr_scene();break;
+        case UI_QR:if(ln_order[0]&&!strcmp(ln_order,current.order))ln_scene();else qr_scene();break;
         case UI_PAID:paid_scene();break;
         case UI_CONFIRMING:confirming_scene();break;
         default:problem_scene();break;
@@ -1043,6 +1098,7 @@ void app_main(void) {
     inbox=xQueueCreateStatic(8,sizeof(message_t),inbox_storage,&inbox_control);
     configASSERT(inbox);physical_render();
     bitpos_promotion_images_start(); /* Bounded async worker; never network under LVGL lock. */
+    bitpos_ln_start(); /* BitPOS LN edition: invoice fetch off the LVGL/consumer tasks. */
     if(display_engine_lock(2000)) {
         presentation.switched=lv_tick_get();
         lv_timer_create(idle_tick,250,NULL); /* Boot lifetime, outside ui memset. */

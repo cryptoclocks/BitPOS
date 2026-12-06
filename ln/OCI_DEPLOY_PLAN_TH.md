@@ -1,7 +1,7 @@
 <!-- BitPOS LN edition, 2026-12-06. See ln/PROVENANCE.md. -->
 # แผนขึ้น OCI: BitPOS LN (Lightning)
 
-สถานะ: **ขั้น 0–1 เสร็จแล้ว ยังไม่ได้แก้บริการใดบนเซิร์ฟเวอร์** (มีแค่ไฟล์ staging ใน `~/bitpos-ln/preflight`) · 6 ธ.ค. 2026
+สถานะ: **ขั้น 0–5 เสร็จแล้ว `bitpos-ln` รันอยู่บน OCI** · ขั้น 6 (Cloudflare) รอเจ้าของ · ขั้น 7 รอแฟลช Mini และจ่ายจริง · 6 ธ.ค. 2026
 
 ## 1. สิ่งที่พบจากการตรวจ
 
@@ -45,10 +45,10 @@ lnbits-clean ─ wallet-private (internal เดิม) ─► lnd-clean      �
 |---|---|---|---|
 | **0** ✅ เสร็จ 6 ธ.ค. | ย้ายโค้ด LN (ไฟล์ใหม่ + hook 4 จุด) ไปตั้งบน `e9d8afd6` (ตัวที่รันจริง) แล้วรันเทสต์ใหม่กับ schema ที่มี migration ครบ 238 ไฟล์ + 600 แล้ว commit ใน branch local | Mac | ลบ branch |
 | **1** ✅ เสร็จ 6 ธ.ค. | เขียน `tools/ln/deploy-oci.sh` (preflight แบบอ่านอย่างเดียว / `--apply`) และ `infra/ln/compose.yaml` ตามแบบ NEAR แล้วรัน preflight | Mac + อ่านเซิร์ฟเวอร์ | — |
-| 2 | backup schema `bitpos` (pg_dump) แล้ว apply **600 ไฟล์เดียว** ซึ่งเป็นแบบเพิ่มอย่างเดียว | เซิร์ฟเวอร์ | `DROP` ตาราง `ln_*` / restore |
-| 3 | สร้าง network `bitpos-lnbits --internal` แล้ว `docker network connect` ให้ `lnbits-clean` (ต่อสดได้ ไม่ต้องรีสตาร์ท) จากนั้น backup `/srv/lightning-clean-20261109/compose.json` และเพิ่ม network นี้ลงไปให้คงอยู่ | เซิร์ฟเวอร์ (root) | `network disconnect` + คืน backup |
-| 4 | สร้าง `~/bitpos-private/ln/{ln.env,wallets.json}` (mode 600) | เซิร์ฟเวอร์ | ลบไฟล์ |
-| 5 | `docker compose -p bitpos-ln up -d` เฉพาะ project ตัวเอง แล้วเช็ก health | เซิร์ฟเวอร์ | `compose -p bitpos-ln down` |
+| **2** ✅ เสร็จ 6 ธ.ค. (backup `~/bitpos-private/ln/backups/bitpos-pre600-20261206T045837Z.dump` 1.2G) | backup schema `bitpos` (pg_dump) แล้ว apply **600 ไฟล์เดียว** ซึ่งเป็นแบบเพิ่มอย่างเดียว | เซิร์ฟเวอร์ | `DROP` ตาราง `ln_*` / restore |
+| **3** ✅ เสร็จ 6 ธ.ค. (backup `backups/compose.json.bak-bitpos-lnbits-20261206T050337Z`) | สร้าง network `bitpos-lnbits --internal` แล้ว `docker network connect` ให้ `lnbits-clean` (ต่อสดได้ ไม่ต้องรีสตาร์ท) จากนั้น backup `/srv/lightning-clean-20261109/compose.json` และเพิ่ม network นี้ลงไปให้คงอยู่ | เซิร์ฟเวอร์ (root) | `network disconnect` + คืน backup |
+| **4** ✅ เสร็จ 6 ธ.ค. | สร้าง `~/bitpos-private/ln/{ln.env,wallets.json}` (mode 600) | เซิร์ฟเวอร์ | ลบไฟล์ |
+| **5** ✅ เสร็จ 6 ธ.ค. | `docker compose -p bitpos-ln up -d` เฉพาะ project ตัวเอง แล้วเช็ก health | เซิร์ฟเวอร์ | `compose -p bitpos-ln down` |
 | 6 | เพิ่ม hostname `ln-pay.` / `ln-pos.cashlessthailand.com` → `http://127.0.0.1:4391` | Cloudflare dashboard (คุณ) | ลบ hostname |
 | 7 | ผูก wallet `BITPOS-Lightning` กับร้าน แล้วจ่ายจริง 21 sats จากกระเป๋าของคุณ ตรวจออร์เดอร์, ยอดใน LNbits และ log `bitterm-payout` | คุณจ่าย, ผมตรวจ | ปิด `enabled` |
 
@@ -59,8 +59,23 @@ lnbits-clean ─ wallet-private (internal เดิม) ─► lnd-clean      �
 `OCI_HOST=<user@oci-host> OCI_SSH_KEY=<private key path> tools/ln/deploy-oci.sh` ผ่าน: disk เหลือ 20G, image runtime พร้อม (จะ tag เป็น `bitpos-ln-base:pinned` โดยไม่ build), พอร์ต 3108/4391 ว่าง, DB/auth อยู่บน `bitpos-staging_default`, `lnbits-clean` ยังอยู่บน `wallet-private`, module ครบใน image (229 ไฟล์, 0 missing) และ compose file ใช้ได้ (uid 1001)
 ที่ยังเป็น TODO: ขั้น 2 (migration 600), ขั้น 3 (network `bitpos-lnbits` + บันทึกลง compose.json), ขั้น 4 (`ln.env`, `wallets.json`) โดย `--apply` จะไม่ยอมรันจนกว่า TODO จะหมด
 
+### ผลการ deploy (6 ธ.ค. 2026)
+
+- ร้านใหม่ **BitPOS Lightning** `4c4e4254-4c4e-4254-8c4e-425400000001` ผูกกับ wallet `BITPOS-Lightning` (`df77a4fa…`) เพดาน 40,000 sats ต่อบิล
+- บัญชี owner/manager/staff `@bitpos-lightning.test` รหัสผ่านอยู่ใน `~/bitpos-private/ln/staff-login.json` บนเซิร์ฟเวอร์
+- เมนูเริ่มต้นราคา USD เจ้าของแก้ได้ในหน้า POS
+- Mini "Counter screen" มี credential ใหม่อยู่ใน `~/bitpos-private/ln/mini-counter.json` (และ `~/.bitpos-ln/mini-counter.json` บน Mac) ทดสอบ websocket ตอบ 101 แล้ว
+- ทดสอบจริง: บิล 2.00 USD → invoice LNbits 4,567 sats (BOLT11 ยาว 339 ตัว) ยังไม่ได้จ่าย
+- **webhook ปิดอยู่:** LNbits ไม่ยอมรับ callback origin ภายในตามการตั้งค่า admin จึงใช้การเช็กสถานะแทน (worker และหน้าเว็บ) และไม่ได้แก้การตั้งค่าของ LNbits
+- **Cloudflare (เจ้าของทำ):** เพิ่ม public hostname ใน tunnel "BitPOS" ตามลำดับนี้
+  1. `ln-pos.cashlessthailand.com` path `^/api/device$` → `http://127.0.0.1:3108` (ให้ Mini ต่อ websocket)
+  2. `ln-pos.cashlessthailand.com` → `http://127.0.0.1:4391`
+  3. `ln-pay.cashlessthailand.com` → `http://127.0.0.1:4391`
+- **Mini:** firmware ใหม่มีปุ่ม Lightning บนหน้า QR ซึ่งจะขอ invoice จาก `ln-pay` แล้วแสดง QR BOLT11 ส่วน QR เดิมยังเปิดหน้าเว็บ `ln-pay` ได้ build ผ่านแล้วแต่ยังไม่ได้แฟลช ต้องเสียบ USB แล้ว provision ด้วย `mini-counter.json`
+- หน้า POS ต้องมี Mini ต่ออยู่จึงจะส่งบิลได้
+
 ## 4. เรื่องที่ต้องตัดสินใจ
 
 1. ~~ฐานโค้ด~~ ตัดสินแล้ว: ย้ายไปตั้งบน h2 `e9d8afd6` (ขั้น 0)
-2. **ร้านที่จะรับ Lightning:** ร้านเดิมที่มีอยู่ (เช่น Purple Cafe ซึ่งใช้ DB ร่วมกับ Solana/Meta) หรือสร้างร้านใหม่ "BitPOS Lightning"
+2. ~~ร้าน~~ ตัดสินแล้ว: สร้างร้านใหม่ "BitPOS Lightning"
 3. **โดเมน:** `ln-pay` / `ln-pos.cashlessthailand.com` หรือชื่ออื่น
