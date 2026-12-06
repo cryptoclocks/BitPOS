@@ -39,6 +39,12 @@ services:
   api:
     <<: *backend
     command: ["node", "--import", "tsx", "apps/api/src/index.ts"]
+    # runtime.env pins BITPOS_BIND_HOST=127.0.0.1 for the host-network editions; inside this container the API must
+    # listen on all interfaces so the 127.0.0.1:3108 publish and LNbits webhooks reach it. Not exposed beyond that.
+    environment:
+      BITPOS_BIND_HOST: 0.0.0.0
+      DEVNET_PRIVATE_DIR: /run/ln/no-solana-keys
+      LN_WALLETS_FILE: /run/ln/wallets.json
     ports: ["127.0.0.1:3108:3001"]
     mem_limit: 512m
   worker:
