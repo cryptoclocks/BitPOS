@@ -37,7 +37,7 @@ PUBLIC_URL="$POS_ORIGIN" pnpm exec astro build --root apps/web --outDir "$TMP/we
 
 step "pack"
 SRC=(apps/api/src apps/worker/src packages/contracts/src packages/domain/src packages/openapi
-     tools/ln/oci-preflight.ts tsconfig.json package.json)
+     tools/ln/oci-preflight.ts tools/ln/shop-oci.mts tsconfig.json package.json)
 for p in "${SRC[@]}"; do [ -e "$p" ] || { echo "missing $p" >&2; exit 1; }; done
 COPYFILE_DISABLE=1 tar --exclude node_modules --exclude '*.test.ts' --no-xattrs -czf "$TMP/src.tgz" "${SRC[@]}" 2>/dev/null \
   || COPYFILE_DISABLE=1 tar --exclude node_modules --exclude '*.test.ts' -czf "$TMP/src.tgz" "${SRC[@]}"
