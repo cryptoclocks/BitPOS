@@ -755,17 +755,28 @@ static void qr_scene(void) {
 }
 /* BitPOS LN edition: BOLT11 QR. Upper case keeps it in the compact alphanumeric QR mode. */
 #define LN_QR_SIZE 200
-LV_DRAW_BUF_DEFINE_STATIC(ln_bitmap,LN_QR_SIZE,LN_QR_SIZE,LV_COLOR_FORMAT_I1);
-static char ln_text[LN_BOLT11_MAX+16],ln_cached[LN_BOLT11_MAX+16];
-static uint8_t ln_work[qrcodegen_BUFFER_LEN_FOR_VERSION(20)],ln_code[qrcodegen_BUFFER_LEN_FOR_VERSION(20)];
+/* PSRAM, allocated on first use: internal RAM stays free for Wi-Fi. */
+typedef struct {
+    char text[LN_BOLT11_MAX+16],cached[LN_BOLT11_MAX+16];
+    uint8_t work[qrcodegen_BUFFER_LEN_FOR_VERSION(20)],code[qrcodegen_BUFFER_LEN_FOR_VERSION(20)];
+    uint8_t pixels[LV_DRAW_BUF_SIZE(LN_QR_SIZE,LN_QR_SIZE,LV_COLOR_FORMAT_I1)];
+} ln_qr_mem_t;
+static ln_qr_mem_t *lnq;
+static lv_draw_buf_t ln_bitmap;
+#define ln_text (lnq->text)
+#define ln_cached (lnq->cached)
+#define ln_work (lnq->work)
+#define ln_code (lnq->code)
 static bool ln_qr(lv_obj_t *parent,const char *bolt11) {
+    if(!lnq&&!(lnq=heap_caps_calloc(1,sizeof(ln_qr_mem_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)))return false;
     int n=snprintf(ln_text,sizeof(ln_text),"LIGHTNING:%s",bolt11);
     if(n<=0||n>=(int)sizeof(ln_text))return false;
     for(char *s=ln_text;*s;s++)*s=(char)toupper((unsigned char)*s);
     lv_obj_t *canvas=lv_canvas_create(parent);lv_obj_set_pos(canvas,5,5);
     if(strcmp(ln_cached,ln_text)){
         if(!qrcodegen_encodeText(ln_text,ln_work,ln_code,qrcodegen_Ecc_MEDIUM,1,20,qrcodegen_Mask_AUTO,true)){lv_obj_delete(canvas);ln_cached[0]=0;return false;}
-        LV_DRAW_BUF_INIT_STATIC(ln_bitmap);lv_draw_buf_clear(&ln_bitmap,NULL);
+        lv_draw_buf_init(&ln_bitmap,LN_QR_SIZE,LN_QR_SIZE,LV_COLOR_FORMAT_I1,LV_DRAW_BUF_STRIDE(LN_QR_SIZE,LV_COLOR_FORMAT_I1),lnq->pixels,sizeof(lnq->pixels));
+        lv_draw_buf_set_flag(&ln_bitmap,LV_IMAGE_FLAGS_MODIFIABLE);lv_draw_buf_clear(&ln_bitmap,NULL);
         lv_canvas_set_draw_buf(canvas,&ln_bitmap);
         lv_canvas_set_palette(canvas,0,lv_color_to_32(lv_color_hex(0xffffff),LV_OPA_COVER));
         lv_canvas_set_palette(canvas,1,lv_color_to_32(lv_color_hex(0x15101e),LV_OPA_COVER));
@@ -941,7 +952,7 @@ static void render(bool navigation) {
     lv_image_set_pivot(logo,0,0);
     lv_obj_set_pos(logo,18,8);
     lv_image_set_scale(logo,170);
-    tint(label(root,connected?(table.synchronized?"DEVNET":"SYNCING"):"OFFLINE",316,15,104,&lv_font_montserrat_14),MUTED);
+    tint(label(root,connected?(table.synchronized?"LIGHTNING":"SYNCING"):"OFFLINE",316,15,104,&lv_font_montserrat_14),MUTED);
     const char *serving=current.order[0]?current.label:table.serving;
     char short_place[96];unsigned fixture_table;int matched=0;
     if(sscanf(serving,"Devnet demo table %u%n",&fixture_table,&matched)==1&&serving[matched]=='\0'){

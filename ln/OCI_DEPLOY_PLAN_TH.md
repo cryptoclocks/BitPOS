@@ -1,7 +1,7 @@
 <!-- BitPOS LN edition, 2026-12-06. See ln/PROVENANCE.md. -->
 # แผนขึ้น OCI: BitPOS LN (Lightning)
 
-สถานะ: **ขั้น 0–5 เสร็จแล้ว `bitpos-ln` รันอยู่บน OCI** · ขั้น 6 (Cloudflare) รอเจ้าของ · ขั้น 7 รอแฟลช Mini และจ่ายจริง · 6 ธ.ค. 2026
+สถานะ: **ขั้น 0–5 เสร็จแล้ว `bitpos-ln` รันอยู่บน OCI** · ขั้น 6 (Cloudflare) เสร็จ · Mini แฟลชแล้วและต่อ server ได้ · ขั้น 7 รอจ่ายจริง · 6 ธ.ค. 2026
 
 ## 1. สิ่งที่พบจากการตรวจ
 
@@ -71,7 +71,7 @@ lnbits-clean ─ wallet-private (internal เดิม) ─► lnd-clean      �
   1. `ln-pos.cashlessthailand.com` path `^/api/device$` → `http://127.0.0.1:3108` (ให้ Mini ต่อ websocket)
   2. `ln-pos.cashlessthailand.com` → `http://127.0.0.1:4391`
   3. `ln-pay.cashlessthailand.com` → `http://127.0.0.1:4391`
-- **Mini:** firmware ใหม่มีปุ่ม Lightning บนหน้า QR ซึ่งจะขอ invoice จาก `ln-pay` แล้วแสดง QR BOLT11 ส่วน QR เดิมยังเปิดหน้าเว็บ `ln-pay` ได้ build ผ่านแล้วแต่ยังไม่ได้แฟลช ต้องเสียบ USB แล้ว provision ด้วย `mini-counter.json`
+- **Mini:** firmware ใหม่มีปุ่ม Lightning บนหน้า QR ซึ่งจะขอ invoice จาก `ln-pay` แล้วแสดง QR BOLT11 ส่วน QR เดิมยังเปิดหน้าเว็บ `ln-pay` ได้ แฟลชลง app0 แล้ว (6 ธ.ค.) ป้ายหัวจอเป็น LIGHTNING ก่อนแฟลชสำรอง NVS และ otadata ไว้ที่ `~/.bitpos-ln/` เขียน NVS ใหม่โดยเก็บ Wi-Fi ไว้ และรีเซ็ต otadata ให้บูต app0 (app1 ยังเป็น firmware Meta) รอบแรกจอกระพริบเพราะบูตวน: buffer และ stack ของ LN กิน RAM ภายในจน `esp_wifi_init` ล้ม แก้โดยย้ายไป PSRAM และจองเมื่อกดปุ่มครั้งแรก ตอนนี้ต่อ websocket ค้างได้ ยังไม่ได้ทดสอบปุ่ม Lightning บนเครื่องจริง
 - หน้า POS ต้องมี Mini ต่ออยู่จึงจะส่งบิลได้
 
 ## 4. เรื่องที่ต้องตัดสินใจ

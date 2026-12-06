@@ -4053,3 +4053,17 @@ All 207 files ran to completion in one sequential pass on the scratch Postgres: 
 - Tunnel ID: `900db8a8-27b3-47e2-bcef-5f8707aeec27`. Dashboard confirmed successful creation of both CNAME records to this tunnel's `.cfargotunnel.com` hostname. Public resolver 1.1.1.1 resolves both names to Cloudflare IPs `104.21.57.40` and `172.67.189.29`.
 - HTTPS with certificate verification and public DNS IP override returns HTTP 502 for both. Local Mac resolver initially caches no-record results. OCI read-only check: connection to `127.0.0.1:4391` fails and no `bitpos-ln*` containers are running. This verifies routing setup, not application availability.
 - No deployment, database migration, secret extraction, payment, or unrelated service change performed. Next: complete the separately scoped BitPOS-LN deployment, start web on loopback4391, then repeat normal public HTTPS and app/API checks.
+
+
+### LN Mini device route and priority — 6 December 2026
+
+- Owner explicitly revised Cloudflare scope to expose ONLY `ln-pos.cashlessthailand.com` path `^/api/device$` to `http://127.0.0.1:3108`, ahead of the general web hostname. Added rule and reordered LN group: rule15 device path ->3108; rule16 ln-pos general ->4391; rule17 ln-pay general ->4391. Existing unrelated14 routes retain their original order/services. Reloaded dashboard confirms persisted order. No general API hostname or LNbits webhook route added.
+- Fresh OCI evidence supersedes earlier unavailable-origin result: `bitpos-ln-api-1`, `bitpos-ln-worker-1`, `bitpos-ln-web-1` are now running (not deployed by this Cloudflare task). Internal web returns200. Public curl with TLS verification: both web roots200, device plain GET401 with AUTH_REQUIRED JSON.
+- An unauthenticated WebSocket upgrade is closed without HTTP response by origin; via Cloudflare it returns502. This does not establish authenticated Mini connectivity. No device credentials used or physical Mini connection verified. Python urllib requests separately returned403 whereas curl requests succeeded; retain that difference rather than treating all client checks as green.
+- Cloudflare changes complete. Next: use authorized device authentication to verify the Mini WebSocket session and device events; no payment executed in this task.
+
+### LN Mini flashed — 6 December 2026
+
+- Backed up the Mini NVS region and otadata to `~/.bitpos-ln/` (private, mode 600). Rewrote NVS with the LN counter credential, keeping Wi-Fi; reset otadata so the device boots app0 (app1 still holds the Meta firmware).
+- The first LN build boot-looped (screen flashing): the static LN buffers and the internal-RAM task stack left about 51KB internal free, so `esp_wifi_init` aborted. Fixed by allocating the LN state, queue and task stack in PSRAM, lazily on the first Lightning tap. Header label changed from DEVNET to LIGHTNING.
+- Validation: app-only flash byte-verified; device presence true with connection generation 5 and last_seen advancing; frame capture shows the idle screen with LIGHTNING. Not yet verified on hardware: the Lightning button, BOLT11 QR rendering, or a real payment (the owner pays from their own wallet).

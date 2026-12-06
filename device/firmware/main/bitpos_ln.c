@@ -8,15 +8,21 @@
 #include "freertos/task.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
+#include "freertos/idf_additions.h"
+#include "esp_heap_caps.h"
 #include <ctype.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 
 typedef struct { char url[768]; char order[96]; unsigned attempt; uint32_t serial; } ln_job_t;
+/* Everything here is created on the first Lightning tap and lives in PSRAM: internal RAM is reserved for Wi-Fi,
+ * which aborts at boot when internal RAM is short (seen on hardware with boot-time allocation). */
 static QueueHandle_t jobs;
 static SemaphoreHandle_t lock;
-static ln_view_t view;
+typedef struct { ln_view_t view; char response[4096]; ln_job_t pending, working; } ln_mem_t;
+static ln_mem_t *mem;
+#define view (mem->view)
 static atomic_uint generation, serial;
 
 static void publish(const char *order,ln_state_t state,const char *bolt11,const char *sats,uint32_t job) {
@@ -59,8 +65,8 @@ static void work(const ln_job_t *job) {
     if(n<=0||n>=(int)sizeof(endpoint)||strncmp(endpoint,"https://",8)){publish(job->order,LN_FAILED,NULL,NULL,job->serial);return;}
     char request[200];
     snprintf(request,sizeof(request),"{\"idempotencyKey\":\"mini-%s-%u\"}",job->order,job->attempt);
-    static char response[4096];
-    body_t body={response,sizeof(response),0,false};response[0]=0;
+    char *response=mem->response;
+    body_t body={response,sizeof(mem->response),0,false};response[0]=0;
     esp_http_client_config_t config={.url=endpoint,.method=HTTP_METHOD_POST,.crt_bundle_attach=esp_crt_bundle_attach,
         .timeout_ms=20000,.disable_auto_redirect=true,.max_redirection_count=0,.event_handler=on_event,.user_data=&body,.buffer_size=2048};
     esp_http_client_handle_t client=esp_http_client_init(&config);
@@ -88,29 +94,40 @@ static void work(const ln_job_t *job) {
     publish(job->order,state,bolt11,sats,job->serial);
 }
 static void worker(void *arg) {
-    (void)arg;static ln_job_t job;
-    for(;;)if(xQueueReceive(jobs,&job,portMAX_DELAY)==pdTRUE)work(&job);
+    (void)arg;
+    for(;;)if(xQueueReceive(jobs,&mem->working,portMAX_DELAY)==pdTRUE)work(&mem->working);
 }
-bool bitpos_ln_start(void) {
+static bool ensure_started(void) {
     if(jobs)return true;
-    lock=xSemaphoreCreateMutex();jobs=xQueueCreate(1,sizeof(ln_job_t));
-    if(!lock||!jobs)return false;
-    return xTaskCreate(worker,"ln_invoice",8192,NULL,2,NULL)==pdPASS;
+    if(!lock)return false;
+    mem=heap_caps_calloc(1,sizeof(ln_mem_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    QueueHandle_t q=mem?xQueueCreateWithCaps(1,sizeof(ln_job_t),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT):NULL;
+    if(!q){heap_caps_free(mem);mem=NULL;return false;}
+    if(xTaskCreatePinnedToCoreWithCaps(worker,"ln_invoice",8192,NULL,2,NULL,tskNO_AFFINITY,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)!=pdPASS){
+        vQueueDeleteWithCaps(q);heap_caps_free(mem);mem=NULL;return false;}
+    jobs=q;return true;
+}
+/* Boot: only a mutex (internal, tiny). The worker, queue and buffers are made on the first tap. */
+bool bitpos_ln_start(void) {
+    if(!lock)lock=xSemaphoreCreateMutex();
+    return lock!=NULL;
 }
 void bitpos_ln_request(const char *payment_url,const char *order_id,unsigned attempt) {
-    if(!jobs||!payment_url||!order_id||strlen(payment_url)>=768||strlen(order_id)>=96)return;
-    static ln_job_t job;
+    if(!payment_url||!order_id||strlen(payment_url)>=768||strlen(order_id)>=96||!ensure_started())return;
+    ln_job_t *jp=&mem->pending;
+#define job (*jp)
     job.serial=atomic_fetch_add(&serial,1)+1;job.attempt=attempt;
     snprintf(job.url,sizeof(job.url),"%s",payment_url);snprintf(job.order,sizeof(job.order),"%s",order_id);
     publish(order_id,LN_LOADING,NULL,NULL,job.serial);
     xQueueOverwrite(jobs,&job);
+#undef job
 }
 void bitpos_ln_clear(void) {
-    if(!lock)return;
+    if(!lock||!mem)return;
     uint32_t s=atomic_fetch_add(&serial,1)+1;publish("",LN_NONE,NULL,NULL,s);
 }
 void bitpos_ln_get(ln_view_t *out) {
-    if(!lock){memset(out,0,sizeof(*out));return;}
+    if(!lock||!mem){memset(out,0,sizeof(*out));return;}
     if(xSemaphoreTake(lock,portMAX_DELAY)==pdTRUE){*out=view;xSemaphoreGive(lock);}
 }
 uint32_t bitpos_ln_generation(void) {return atomic_load(&generation);}
